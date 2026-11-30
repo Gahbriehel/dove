@@ -88,7 +88,7 @@ export class PushService {
           (payload.type?.toUpperCase() === 'MEMBER' ||
             payload.aud === 'dove:member') &&
           payload.sub &&
-          !this.memberSessionService.isRevoked(payload.jti, candidateToken)
+          (await this.memberSessionService.isActive(payload))
         ) {
           personId = payload.sub;
         }

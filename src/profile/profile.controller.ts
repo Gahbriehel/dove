@@ -119,9 +119,13 @@ export class ProfileController {
   @ApiOperation({
     summary: 'Set or update member login PIN',
     description:
-      'Sets a new 4-digit login PIN. Requires currentPin when a PIN is already configured; resets lockout on success. Rejects weak PINs with 400 PIN_TOO_WEAK.',
+      'Sets a new 4-digit login PIN. Requires currentPin when a PIN is already configured; resets lockout on success. Rejects weak PINs with 400 PIN_TOO_WEAK. Signs the member out on every other device: the token used for this request stops working, so the client must replace it with the returned accessToken.',
   })
-  @ApiResponse({ status: 200, description: 'PIN updated successfully' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'PIN updated. Returns a new accessToken that replaces the current one; all earlier tokens are revoked.',
+  })
   @ApiResponse({
     status: 400,
     description:
@@ -149,19 +153,14 @@ export class ProfileController {
   @HttpCode(HttpStatus.OK)
   @ResponseMessage('Logged out successfully')
   @ApiOperation({
-    summary: 'Revoke the current member session',
-    description: 'Revokes the authenticated member access token.',
+    summary: 'Sign the member out on every device',
+    description:
+      'Invalidates every access token issued to this member so far, on all devices. Persists across server restarts.',
   })
-  @ApiResponse({ status: 200, description: 'Session revoked successfully' })
+  @ApiResponse({ status: 200, description: 'Signed out on every device' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async logout(
-    @Req()
-    req: {
-      member: MemberJwtPayload;
-      rawToken?: string;
-    },
-  ) {
-    return this.profileService.logout(req.member, req.rawToken);
+  async logout(@Req() req: { member: MemberJwtPayload }) {
+    return this.profileService.logout(req.member);
   }
 
   @Post('me/relatives')
@@ -333,7 +332,7 @@ export class ProfileController {
     summary:
       'Update self-service profile and departments using magic link token',
     description:
-      'Saves profile edits, self-selected membership status (Visitor, Member, Worker, Leader, Pastor), and assigns department memberships, then invalidates the token. Returns accessToken if member has a PIN.',
+      'Saves profile edits, self-selected membership status (Visitor, Member, Worker, Leader, Pastor), and assigns department memberships, then invalidates the token. Returns accessToken if member has a PIN. Setting a pin signs the member out on every other device.',
   })
   @ApiResponse({
     status: 200,

@@ -48,7 +48,10 @@ describe('ProfileController', () => {
           provide: ConfigService,
           useValue: { get: jest.fn().mockReturnValue('test-secret') },
         },
-        MemberSessionService,
+        {
+          provide: MemberSessionService,
+          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+        },
         MemberAuthGuard,
       ],
     }).compile();
@@ -135,12 +138,11 @@ describe('ProfileController', () => {
     serviceMock.logout.mockResolvedValue({
       message: 'Logged out successfully',
     });
-    const req: { member: MemberJwtPayload; rawToken: string } = {
-      member: { sub: 'p-1', churchId: 'church-1', jti: 'jti-1' },
-      rawToken: 'token-xyz',
+    const req: { member: MemberJwtPayload } = {
+      member: { sub: 'p-1', churchId: 'church-1', jti: 'jti-1', sv: 0 },
     };
     const result = await controller.logout(req);
-    expect(serviceMock.logout).toHaveBeenCalledWith(req.member, 'token-xyz');
+    expect(serviceMock.logout).toHaveBeenCalledWith(req.member);
     expect(result.message).toBe('Logged out successfully');
   });
 });

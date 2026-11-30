@@ -154,6 +154,7 @@ export class ProfileService {
     email?: string | null;
     phone?: string | null;
     membershipStatus?: string | null;
+    memberSessionVersion: number;
   }): Promise<string> {
     const jwtSecret = this.configService.get<string>('jwt.secret');
     // Members use their own lifetime, never the staff access-token one.
@@ -170,6 +171,7 @@ export class ProfileService {
         aud: 'dove:member',
         type: 'MEMBER',
         jti: crypto.randomUUID(),
+        sv: person.memberSessionVersion,
       },
       {
         secret: jwtSecret,
@@ -604,6 +606,10 @@ export class ProfileService {
       personUpdateData.pinHash = await bcrypt.hash(dto.pin, 10);
       personUpdateData.pinFailedAttempts = 0;
       personUpdateData.pinLockedUntil = null;
+      // A new PIN (e.g. a reset via magic link after a forgotten or leaked
+      // PIN) signs out every existing session. The accessToken returned below
+      // is issued from the updated row, so this device stays signed in.
+      personUpdateData.memberSessionVersion = { increment: 1 };
     }
 
     // Transaction to update Person and Department Memberships atomically
@@ -905,41 +911,32 @@ export class ProfileService {
     }
 
     const pinHash = await bcrypt.hash(dto.newPin, 10);
-    await this.prisma.person.update({
+    // Changing the PIN signs out every other session (anyone who may have
+    // learned the old PIN). This device gets a fresh token from the new row.
+    const updated = await this.prisma.person.update({
       where: { id: person.id },
       data: {
         pinHash,
         pinFailedAttempts: 0,
         pinLockedUntil: null,
+        memberSessionVersion: { increment: 1 },
       },
     });
 
     return {
       message: 'PIN updated successfully',
+      accessToken: await this.generateMemberToken(updated),
     };
   }
 
   /**
-   * Revokes the current member session.
+   * Signs the member out on every device. All of their tokens stop working,
+   * including older ones from sliding-session refreshes, and this survives
+   * restarts because it is stored on the person record.
    */
-  logout(
-    payload: MemberJwtPayload,
-    rawToken?: string,
-  ): Promise<{ message: string }> {
-    const expMs = payload.exp
-      ? payload.exp * 1000
-      : Date.now() + 30 * 24 * 60 * 60 * 1000;
-
-    if (payload.jti) {
-      this.memberSessionService.revoke(payload.jti, expMs);
-    }
-    if (rawToken) {
-      this.memberSessionService.revoke(rawToken, expMs);
-    }
-
-    return Promise.resolve({
-      message: 'Logged out successfully',
-    });
+  async logout(payload: MemberJwtPayload): Promise<{ message: string }> {
+    await this.memberSessionService.revokeAll(payload.sub);
+    return { message: 'Logged out successfully' };
   }
 
   /**

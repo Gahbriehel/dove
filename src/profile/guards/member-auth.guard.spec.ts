@@ -12,7 +12,7 @@ describe('MemberAuthGuard', () => {
   let configServiceMock: {
     get: jest.Mock;
   };
-  let sessionService: MemberSessionService;
+  let sessionService: { isActive: jest.Mock };
 
   beforeEach(() => {
     jwtServiceMock = {
@@ -21,11 +21,11 @@ describe('MemberAuthGuard', () => {
     configServiceMock = {
       get: jest.fn().mockReturnValue('test-secret'),
     };
-    sessionService = new MemberSessionService();
+    sessionService = { isActive: jest.fn().mockResolvedValue(true) };
     guard = new MemberAuthGuard(
       jwtServiceMock as unknown as JwtService,
       configServiceMock as unknown as ConfigService,
-      sessionService,
+      sessionService as unknown as MemberSessionService,
     );
   });
 
@@ -79,16 +79,17 @@ describe('MemberAuthGuard', () => {
     );
   });
 
-  it('throws UnauthorizedException when token has been revoked', async () => {
+  it('throws UnauthorizedException when the member has signed out since the token was issued', async () => {
     const payload = {
       sub: 'person-1',
       churchId: 'church-1',
       type: 'MEMBER',
       aud: 'dove:member',
       jti: 'token-jti-123',
+      sv: 0,
     };
     jwtServiceMock.verifyAsync.mockResolvedValue(payload);
-    sessionService.revoke('token-jti-123', Date.now() + 60000);
+    sessionService.isActive.mockResolvedValue(false);
 
     const ctx = createMockContext({ authorization: 'Bearer valid.token' });
     await expect(guard.canActivate(ctx)).rejects.toThrow(
@@ -119,5 +120,6 @@ describe('MemberAuthGuard', () => {
     expect(result).toBe(true);
     expect(request.member).toEqual(payload);
     expect(request.rawToken).toBe('valid.member.token');
+    expect(sessionService.isActive).toHaveBeenCalledWith(payload);
   });
 });

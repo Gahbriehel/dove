@@ -36,7 +36,7 @@ describe('PushService', () => {
     verifyAsync: jest.Mock;
   };
   let sessionServiceMock: {
-    isRevoked: jest.Mock;
+    isActive: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -72,7 +72,7 @@ describe('PushService', () => {
     };
 
     sessionServiceMock = {
-      isRevoked: jest.fn().mockReturnValue(false),
+      isActive: jest.fn().mockResolvedValue(true),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -118,6 +118,32 @@ describe('PushService', () => {
       );
     });
 
+    it('does not link personId when the member has signed out', async () => {
+      jwtServiceMock.verifyAsync.mockResolvedValue({
+        sub: 'person-123',
+        type: 'MEMBER',
+        aud: 'dove:member',
+        churchId: 'church-1',
+        sv: 0,
+      });
+      sessionServiceMock.isActive.mockResolvedValue(false);
+      prismaMock.pushSubscription.upsert.mockResolvedValue({});
+
+      await service.subscribe({
+        subscription: {
+          endpoint: 'https://fcm.googleapis.com/fcm/send/device-signed-out',
+          keys: { p256dh: 'p256-key', auth: 'auth-key' },
+        },
+        memberToken: 'signed.out.jwt',
+      });
+
+      expect(prismaMock.pushSubscription.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({ personId: null }),
+        }),
+      );
+    });
+
     it('links personId when valid member session token is provided', async () => {
       jwtServiceMock.verifyAsync.mockResolvedValue({
         sub: 'person-123',
@@ -126,7 +152,7 @@ describe('PushService', () => {
         churchId: 'church-1',
         jti: 'jti-1',
       });
-      sessionServiceMock.isRevoked.mockReturnValue(false);
+      sessionServiceMock.isActive.mockResolvedValue(true);
       prismaMock.pushSubscription.upsert.mockResolvedValue({});
 
       const dto = {

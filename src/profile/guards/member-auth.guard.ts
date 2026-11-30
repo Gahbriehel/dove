@@ -18,6 +18,8 @@ export interface MemberJwtPayload {
   aud?: string;
   type?: string;
   jti?: string;
+  /** Member session version; see MemberSessionService. */
+  sv?: number;
   iat?: number;
   exp?: number;
 }
@@ -71,7 +73,7 @@ export class MemberAuthGuard implements CanActivate {
       throw new UnauthorizedException('Invalid member token');
     }
 
-    if (this.sessionService.isRevoked(payload.jti, token)) {
+    if (!(await this.sessionService.isActive(payload))) {
       throw new UnauthorizedException('Session has been revoked');
     }
 

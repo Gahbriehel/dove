@@ -731,8 +731,30 @@ describe('ProfileService', () => {
       expect(updateData.pinHash).not.toBe('2846'); // Must be hashed
       expect(updateData.pinFailedAttempts).toBe(0);
       expect(updateData.pinLockedUntil).toBeNull();
+      expect(updateData.memberSessionVersion).toEqual({ increment: 1 });
       expect(result.person.hasPin).toBe(true);
       expect(result.accessToken).toBe('mock-member-jwt-token');
+    });
+
+    it('does not sign out other sessions when no PIN is submitted', async () => {
+      prismaMock.person.findUnique.mockResolvedValue(person());
+      const tx = {
+        person: { update: jest.fn().mockResolvedValue({ id: 'person-1' }) },
+        departmentMembership: {
+          deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+          create: jest.fn(),
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+      };
+      prismaMock.$transaction.mockImplementationOnce(
+        (cb: (t: unknown) => Promise<unknown>) => cb(tx),
+      );
+
+      await service.updateByToken('x', { firstName: 'Ada' });
+
+      expect(callArg(tx.person.update).data).not.toHaveProperty(
+        'memberSessionVersion',
+      );
     });
 
     it('rejects weak PIN on updateByToken with PIN_TOO_WEAK', async () => {
@@ -1185,7 +1207,17 @@ describe('ProfileService', () => {
         email: 'sarah@example.com',
         phone: null,
         membershipStatus: MembershipStatus.MEMBER,
+        memberSessionVersion: 4,
       };
+
+      it('includes the person’s session version as sv', async () => {
+        await service.generateMemberToken(person);
+
+        expect(jwtServiceMock.signAsync).toHaveBeenCalledWith(
+          expect.objectContaining({ sub: 'p-1', sv: 4 }),
+          expect.anything(),
+        );
+      });
 
       it('signs member tokens with jwt.memberExpiresIn, not the staff jwt.expiresIn', async () => {
         configServiceMock.get.mockImplementation((key: string) => {
@@ -1334,7 +1366,10 @@ describe('ProfileService', () => {
       prismaMock.person.findUnique.mockResolvedValue(
         existingPerson({ pinFailedAttempts: 3 }),
       );
-      prismaMock.person.update.mockResolvedValue({});
+      prismaMock.person.update.mockResolvedValue({
+        ...existingPerson(),
+        memberSessionVersion: 3,
+      });
 
       const result = await service.changePin('p-1', {
         currentPin: '1234',
@@ -1347,26 +1382,61 @@ describe('ProfileService', () => {
       expect(updateData.pinFailedAttempts).toBe(0);
       expect(updateData.pinLockedUntil).toBeNull();
     });
+
+    it('signs out every other session and returns a fresh token for this device', async () => {
+      prismaMock.person.findUnique.mockResolvedValue(existingPerson());
+      prismaMock.person.update.mockResolvedValue({
+        ...existingPerson(),
+        memberSessionVersion: 3,
+      });
+
+      const result = await service.changePin('p-1', {
+        currentPin: '1234',
+        newPin: '8137',
+      });
+
+      expect(
+        callArg(prismaMock.person.update).data.memberSessionVersion,
+      ).toEqual({ increment: 1 });
+      // The new token is issued from the updated row, so it carries the new version.
+      expect(jwtServiceMock.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ sub: 'p-1', sv: 3 }),
+        expect.anything(),
+      );
+      expect(result.accessToken).toBe('mock-member-jwt-token');
+    });
+
+    it('does not sign anyone out when the current PIN is wrong', async () => {
+      prismaMock.person.findUnique.mockResolvedValue(existingPerson());
+      prismaMock.person.update.mockResolvedValue({});
+
+      await expect(
+        service.changePin('p-1', { currentPin: '9999', newPin: '8137' }),
+      ).rejects.toMatchObject({ response: { code: 'INVALID_PIN' } });
+
+      expect(callArg(prismaMock.person.update).data).not.toHaveProperty(
+        'memberSessionVersion',
+      );
+    });
   });
 
   describe('logout', () => {
-    it('revokes member session jti and rawToken', async () => {
-      const sessionService = (
-        service as unknown as { memberSessionService: MemberSessionService }
-      ).memberSessionService;
-      const revokeSpy = jest.spyOn(sessionService, 'revoke');
+    it('signs the member out everywhere by bumping their session version in the DB', async () => {
+      prismaMock.person.update.mockResolvedValue({ id: 'p-1' });
 
-      const payload = {
+      const result = await service.logout({
         sub: 'p-1',
         churchId: 'church-1',
         jti: 'jti-abc',
-        exp: Math.floor(Date.now() / 1000) + 3600,
-      };
+        sv: 2,
+      });
 
-      const result = await service.logout(payload, 'token-raw');
       expect(result.message).toBe('Logged out successfully');
-      expect(revokeSpy).toHaveBeenCalledWith('jti-abc', payload.exp * 1000);
-      expect(revokeSpy).toHaveBeenCalledWith('token-raw', payload.exp * 1000);
+      expect(prismaMock.person.update).toHaveBeenCalledWith({
+        where: { id: 'p-1' },
+        data: { memberSessionVersion: { increment: 1 } },
+        select: { id: true },
+      });
     });
   });
 

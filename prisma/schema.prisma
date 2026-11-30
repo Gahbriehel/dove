@@ -249,6 +249,9 @@ model Person {
   pinHash               String?             @map("pin_hash") @db.VarChar(255)
   pinFailedAttempts     Int                 @default(0) @map("pin_failed_attempts")
   pinLockedUntil        DateTime?           @map("pin_locked_until")
+  /// Bumped on member sign-out; member tokens carry it as `sv` and stop
+  /// working once it changes. Signs the member out on every device.
+  memberSessionVersion  Int                 @default(0) @map("member_session_version")
   userId                String?             @unique @map("user_id")
   followUpStatus        FollowUpStatus?     @map("follow_up_status")
   followUpNotes         String?             @map("follow_up_notes") @db.Text
