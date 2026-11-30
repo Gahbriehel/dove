@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
-import { stdSerializers } from 'pino';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import configuration from './config/configuration';
 import { validate } from './config/env.validation';
@@ -36,7 +35,10 @@ import { PushModule } from './push/push.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
-import { redactUrl } from './common/utils/redact-url.util';
+import {
+  serializeRequest,
+  serializeResponse,
+} from './common/utils/log-serializers.util';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 
@@ -49,12 +51,25 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
     }),
     LoggerModule.forRoot({
       pinoHttp: {
-        // Profile tokens travel in the URL path; never write them to logs.
+        // Log an allowlist of request fields only. Headers carry bearer
+        // secrets and access tokens; params and the URL carry magic-link,
+        // QR and unsubscribe tokens.
         serializers: {
-          req: (req: Parameters<typeof stdSerializers.req>[0]) => {
-            const serialized = stdSerializers.req(req);
-            return { ...serialized, url: redactUrl(serialized.url) };
-          },
+          req: serializeRequest,
+          res: serializeResponse,
+        },
+        // Second line of defence in case anything logs a raw request object.
+        redact: {
+          paths: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            'req.params',
+            'req.query',
+            'res.headers["set-cookie"]',
+            'headers.authorization',
+            'headers.cookie',
+          ],
+          censor: '[REDACTED]',
         },
         transport:
           process.env.NODE_ENV !== 'production'
