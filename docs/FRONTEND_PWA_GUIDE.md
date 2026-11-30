@@ -48,7 +48,7 @@ sequenceDiagram
 
 - **Separation of Staff and Member Auth**:
   - Staff credentials (`POST /auth/login`) issue JWT tokens with `user` payload and system roles (`SUPER_ADMIN`, `PASTOR`, etc.).
-  - Members authenticate via PIN (`POST /profile/login`) or magic link onboarding (`PATCH /profile/:token`). Member tokens contain `{ sub: personId, churchId, type: 'member', jti }`.
+  - Members authenticate via PIN (`POST /profile/login`) or magic link onboarding (`PATCH /profile/:token`). Member tokens contain `{ sub: personId, churchId, type: 'MEMBER', aud: 'dove:member', jti, sv }`, where `sv` is the member's session version (see Session Revocation below).
   - Member tokens are strictly rejected by staff endpoints, and staff tokens cannot access member profile endpoints.
 - **Token Storage**:
   - The member `accessToken` **must never be exposed to browser JavaScript**.
@@ -58,6 +58,10 @@ sequenceDiagram
   - Access tokens have a 30-day lifetime (`exp: 30 days`).
   - Calling `GET /profile/me` validates the active session and returns a freshly signed 30-day `accessToken` in the response body.
   - The Next.js server action updates the HTTP-only cookie with this new token, ensuring active members who visit weekly or monthly stay continuously logged in.
+- **Session Revocation (all devices)**:
+  - Signing out (`POST /profile/logout`) or changing the PIN (`PUT /profile/me/pin`, or `PATCH /profile/:token` with `pin`) invalidates **every** token the member holds, on every device. This is stored in Dove's database and survives server restarts.
+  - Any request with an invalidated token returns `401`. The PWA treats it like an expired session: clear the cookie and redirect to `/login`.
+  - A PIN change returns a replacement `accessToken` for the current device, which the PWA must store (see sections 3.3 and 6).
 - **Abuse Protection & Rate Limiting**:
   - `POST /profile/claim`: Throttled to 1 request per email per 60s, 5 per hour, and 60 requests per 10 minutes per IP.
   - `POST /profile/login`: Throttled per IP (5 attempts per minute) via NestJS Throttler.
@@ -220,6 +224,23 @@ When `pin` is set (or the user already has a PIN):
 
 > [!IMPORTANT]
 > If a PIN was configured or existed on the profile, `accessToken` is returned next to `person`. The PWA server action should immediately write this token to the session cookie so the member is signed in without needing to log in again. If no PIN is configured, `accessToken` is omitted.
+>
+> When the request includes `pin`, Dove signs the member out on every other device. Always **replace** the stored cookie with the returned `accessToken`; any token stored earlier no longer works.
+
+#### Contact Already Registered (`409 Conflict`)
+If the submitted email or phone belongs to another person in the church, nothing is saved (no profile change, no PIN, and the link stays valid) and Dove returns:
+```json
+{
+  "statusCode": 409,
+  "message": "This email or phone number is already registered.",
+  "code": "CONTACT_ALREADY_REGISTERED",
+  "field": "phone"
+}
+```
+- `field` is `"email"` or `"phone"` and names which of the **submitted** values is taken. Show the error under that field, with a next step (e.g. "This phone number is already on another member's profile. Please use a different number, or leave it blank.").
+- When Dove can't tell which value is taken, `field` is **omitted** (never `null`). Fall back to a generic message.
+- If both values are taken, `field` is `"email"`; after the member fixes it, the next save reports the phone.
+- The response never says who owns the value.
 
 ---
 
@@ -363,7 +384,7 @@ The PWA invokes this endpoint on home-page load or in the root server layout to 
 ### Sliding Session Behavior
 1. Every successful `GET /profile/me` call issues a fresh 30-day `accessToken` in the response body.
 2. The PWA Next.js server action should write this updated `accessToken` into the HTTP-only cookie.
-3. If the token is missing, expired, or revoked, Dove returns `401 Unauthorized`. The PWA clears the cookie and redirects to `/login`.
+3. If the token is missing, expired, or revoked (the member signed out or changed their PIN on any device), Dove returns `401 Unauthorized`. The PWA clears the cookie and redirects to `/login`.
 
 ---
 
@@ -388,9 +409,16 @@ Allows an authenticated member to set a PIN for the first time or update their e
 ```json
 {
   "statusCode": 200,
-  "message": "PIN updated successfully"
+  "message": "PIN updated successfully",
+  "data": {
+    "message": "PIN updated successfully",
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+  }
 }
 ```
+
+> [!IMPORTANT]
+> Changing the PIN signs the member out on **every device, including the token used for this request**. Store `data.accessToken` in the session cookie straight away; otherwise the member's next request returns `401` and they have to sign in again. A failed attempt (wrong `currentPin`, lockout, weak PIN) signs nobody out.
 
 ### Error Conditions
 - **Missing `currentPin` when PIN is set (`400 Bad Request`)**:
@@ -433,7 +461,7 @@ Allows an authenticated member to set a PIN for the first time or update their e
 
 ## 7. Session Revocation / Logout (`POST /profile/logout`)
 
-Revokes the member's active session token server-side.
+Signs the member out on **every device**. All tokens issued to the member so far stop working, including older ones received from `GET /profile/me` refreshes. The sign-out is stored in Dove's database, so it survives server restarts.
 
 ### Endpoint Specifications
 - **Method**: `POST`
@@ -450,6 +478,9 @@ Revokes the member's active session token server-side.
 
 ### Post-Logout Action
 The Next.js server action should delete the session cookie and redirect the user to `/login`.
+
+- If the token was already invalid (for example, the member signed out elsewhere first), Dove returns `401`. Treat it as already signed out: delete the cookie and redirect anyway.
+- The member's other devices get `401` on their next request and should go to `/login` as for an expired session.
 
 ---
 
@@ -577,6 +608,13 @@ export async function changePin(currentPin: string | undefined, newPin: string) 
     };
   }
 
+  // A PIN change revokes every earlier token, including the one just used.
+  // Store the replacement token so this device stays signed in.
+  const { accessToken } = body.data || body;
+  if (accessToken) {
+    await setSessionCookie(accessToken);
+  }
+
   return { success: true, message: body.message };
 }
 
@@ -667,7 +705,9 @@ export type ProfileErrorCode =
   | 'NO_PIN_SET'
   | 'INVALID_PIN'
   | 'PIN_LOCKED'
-  | 'CURRENT_PIN_REQUIRED';
+  | 'CURRENT_PIN_REQUIRED'
+  | 'CONTACT_REQUIRED'
+  | 'CONTACT_ALREADY_REGISTERED';
 
 export interface ApiErrorResponse {
   statusCode: number;
@@ -675,6 +715,14 @@ export interface ApiErrorResponse {
   code: ProfileErrorCode;
   attemptsRemaining?: number;
   lockedUntil?: string;
+  /** Only on CONTACT_ALREADY_REGISTERED; omitted when Dove can't tell. */
+  field?: 'email' | 'phone';
+}
+
+export interface ChangePinResponse {
+  message: string;
+  /** Replaces the current token: every earlier token is revoked. */
+  accessToken: string;
 }
 ```
 
@@ -684,7 +732,8 @@ export interface ApiErrorResponse {
 
 - [ ] **Onboarding Form (`PATCH /profile/:token`)**:
   - Add optional 4-digit PIN input with client-side strength checks.
-  - Read `accessToken` from response and store it into the HTTP-only cookie.
+  - Read `accessToken` from response and store it into the HTTP-only cookie, replacing any existing one.
+  - On `409 CONTACT_ALREADY_REGISTERED`, show the error under the field named by `field` (generic message if absent).
 - [ ] **Returning Member Login (`POST /profile/login`)**:
   - Allow entering phone (`0803...` or `+234803...`) or email.
   - Handle `NO_PIN_SET` by guiding the user to request a magic link.
@@ -696,8 +745,12 @@ export interface ApiErrorResponse {
 - [ ] **Settings / Security (`PUT /profile/me/pin`)**:
   - Require `currentPin` if `person.hasPin` is true.
   - Display `attemptsRemaining` or `lockedUntil` on errors.
+  - On success, store the returned `accessToken` (the old one is revoked).
 - [ ] **Sign Out (`POST /profile/logout`)**:
-  - Call revocation endpoint and delete cookie.
+  - Call revocation endpoint and delete cookie, even if it returns `401`.
+  - Expect other devices to be signed out too.
+- [ ] **Any member request**:
+  - On `401`, clear the cookie and redirect to `/login`.
 
 ---
 
@@ -731,10 +784,11 @@ If the entered email or phone is already taken by another person in the church, 
 {
   "statusCode": 409,
   "message": "This email or phone number is already registered.",
-  "code": "CONTACT_ALREADY_REGISTERED"
+  "code": "CONTACT_ALREADY_REGISTERED",
+  "field": "email"
 }
 ```
-Display the generic message directly under the form. Do not reveal which field matched.
+Show the error under the field named by `field` (`"email"` or `"phone"`). It only names which of the values the member entered is taken, never who owns it. If `field` is absent, show the generic message under the form.
 
 #### Rate Limit:
 Each member may create up to 10 relatives per day. Exceeding this returns `429 Too Many Requests`.
