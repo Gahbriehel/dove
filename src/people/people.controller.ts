@@ -44,6 +44,11 @@ export class PeopleController {
   @ApiResponse({ status: 201, description: 'Person created successfully' })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
   @ApiResponse({ status: 404, description: 'Church not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Email or phone already registered to another person (code: CONTACT_ALREADY_REGISTERED). `field` is "email" or "phone" and names which submitted value is taken; it is omitted when unknown. The response never identifies the other person.',
+  })
   async create(
     @Body() createPersonDto: CreatePersonDto,
     @CurrentUser('churchId') userChurchId: string,
@@ -126,6 +131,11 @@ export class PeopleController {
   @ApiOperation({ summary: 'Update a person record' })
   @ApiResponse({ status: 200, description: 'Person updated successfully' })
   @ApiResponse({ status: 404, description: 'Person not found' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Email or phone already registered to another person (code: CONTACT_ALREADY_REGISTERED). `field` is "email" or "phone" and names which submitted value is taken; it is omitted when unknown. The response never identifies the other person.',
+  })
   async update(
     @Param('id') id: string,
     @Body() updatePersonDto: UpdatePersonDto,

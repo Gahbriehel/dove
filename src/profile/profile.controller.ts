@@ -183,7 +183,7 @@ export class ProfileController {
   @ApiResponse({
     status: 409,
     description:
-      'Email or phone already registered (code: CONTACT_ALREADY_REGISTERED)',
+      'Email or phone already registered to another person (code: CONTACT_ALREADY_REGISTERED). `field` is "email" or "phone" and names which submitted value is taken; it is omitted when unknown. The response never identifies the other person.',
   })
   async addRelative(
     @CurrentMember() member: ActiveMemberData,
@@ -343,6 +343,11 @@ export class ProfileController {
     status: 400,
     description:
       "Invalid input, invalid/expired token, weak PIN (PIN_TOO_WEAK), or invalid department ID. `code` may be 'PROFILE_LINK_INVALID', 'PROFILE_LINK_EXPIRED', 'NAMES_REQUIRED', 'DEPARTMENT_REQUIRED' or 'PIN_TOO_WEAK'",
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Email or phone already registered to another person (code: CONTACT_ALREADY_REGISTERED). `field` is "email" or "phone" and names which submitted value is taken; it is omitted when unknown. The response never identifies the other person.',
   })
   async updateByToken(
     @Param('token') token: string,

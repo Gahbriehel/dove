@@ -9,6 +9,11 @@ import {
 import { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
 import { redactUrl } from '../utils/redact-url.util';
+import { contactFieldFromP2002 } from '../../people/contact-conflict';
+import {
+  CONTACT_ALREADY_REGISTERED_CODE,
+  CONTACT_ALREADY_REGISTERED_MESSAGE,
+} from '../../people/people.constants';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -59,8 +64,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
         const targetString =
           `${target} ${exception.message || ''}`.toLowerCase();
         if (targetString.includes('email') || targetString.includes('phone')) {
-          message = 'This email or phone number is already registered.';
-          extraData = { code: 'CONTACT_ALREADY_REGISTERED' };
+          message = CONTACT_ALREADY_REGISTERED_MESSAGE;
+          const field = contactFieldFromP2002(exception);
+          extraData = {
+            code: CONTACT_ALREADY_REGISTERED_CODE,
+            ...(field ? { field } : {}),
+          };
         } else {
           message = `A record with this ${target} already exists.`;
         }

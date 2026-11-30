@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpStatus,
   NotFoundException,
@@ -813,6 +814,190 @@ describe('ProfileService', () => {
         service.updateByToken('x', { phone: '08034567890' }),
       ).rejects.toMatchObject({
         response: { code: 'CONTACT_ALREADY_REGISTERED' },
+      });
+    });
+  });
+
+  describe('contact conflicts name the taken field', () => {
+    const TAKEN_EMAIL = 'taken@example.com';
+    const TAKEN_PHONE = '+2348031234567';
+
+    /** Another person owns TAKEN_EMAIL and TAKEN_PHONE. */
+    const ownedByOthers = () =>
+      prismaMock.person.findFirst.mockImplementation(
+        ({ where }: { where: { email?: string; phone?: string } }) =>
+          Promise.resolve(
+            where.email === TAKEN_EMAIL || where.phone === TAKEN_PHONE
+              ? { id: 'someone-else' }
+              : null,
+          ),
+      );
+
+    const responseOf = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConflictException);
+        return (e as ConflictException).getResponse() as Record<
+          string,
+          unknown
+        >;
+      }
+      throw new Error('expected a ConflictException');
+    };
+
+    const p2002 = (target?: unknown) =>
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: '6.0.0',
+        meta: target === undefined ? undefined : { target },
+      });
+
+    describe('updateByToken', () => {
+      const me = {
+        id: 'person-1',
+        churchId: 'church-1',
+        email: 'me@example.com',
+        phone: '+2348099999999',
+        namesConfirmed: true,
+        membershipStatus: MembershipStatus.MEMBER,
+        profileTokenExpiresAt: new Date(Date.now() + 60_000),
+        departmentMemberships: [],
+      };
+
+      beforeEach(() => {
+        prismaMock.person.findUnique.mockResolvedValue(me);
+        ownedByOthers();
+      });
+
+      it('returns field "email" when the email belongs to someone else, and saves nothing', async () => {
+        const response = await responseOf(
+          service.updateByToken('tok', { email: TAKEN_EMAIL, pin: '8137' }),
+        );
+
+        expect(response).toEqual({
+          message: 'This email or phone number is already registered.',
+          code: CONTACT_ALREADY_REGISTERED_CODE,
+          field: 'email',
+        });
+        // No profile change, no PIN, and the token is not consumed.
+        expect(prismaMock.$transaction).not.toHaveBeenCalled();
+        expect(prismaMock.person.update).not.toHaveBeenCalled();
+      });
+
+      it.each(['08031234567', '+2348031234567', '2348031234567'])(
+        'returns field "phone" when the phone (%s) belongs to someone else',
+        async (phone) => {
+          const response = await responseOf(
+            service.updateByToken('tok', { phone, pin: '8137' }),
+          );
+
+          expect(response).toEqual({
+            message: 'This email or phone number is already registered.',
+            code: CONTACT_ALREADY_REGISTERED_CODE,
+            field: 'phone',
+          });
+          expect(prismaMock.$transaction).not.toHaveBeenCalled();
+        },
+      );
+
+      it('reports "email" when both email and phone are taken', async () => {
+        const response = await responseOf(
+          service.updateByToken('tok', {
+            email: TAKEN_EMAIL,
+            phone: TAKEN_PHONE,
+          }),
+        );
+        expect(response.field).toBe('email');
+      });
+
+      it('does not conflict on the person’s own unchanged email and phone', async () => {
+        prismaMock.person.findFirst.mockResolvedValue({ id: 'someone-else' });
+
+        await service.updateByToken('tok', {
+          email: me.email,
+          phone: '08099999999',
+        });
+
+        expect(prismaMock.person.findFirst).not.toHaveBeenCalled();
+        expect(prismaMock.$transaction).toHaveBeenCalled();
+      });
+
+      it.each([
+        ['people_church_id_email_key', 'email'],
+        ['people_church_id_phone_key', 'phone'],
+        [['churchId', 'email'], 'email'],
+        [['churchId', 'phone'], 'phone'],
+      ])('maps a P2002 race on %p to field "%s"', async (target, field) => {
+        prismaMock.$transaction.mockRejectedValueOnce(p2002(target));
+
+        const response = await responseOf(
+          service.updateByToken('tok', { email: 'new@example.com' }),
+        );
+        expect(response.field).toBe(field);
+      });
+
+      it.each([['people_profile_token_key'], [undefined]])(
+        'omits field for a P2002 on an unknown target (%p)',
+        async (target) => {
+          prismaMock.$transaction.mockRejectedValueOnce(p2002(target));
+
+          const response = await responseOf(
+            service.updateByToken('tok', { email: 'new@example.com' }),
+          );
+          expect(response).toEqual({
+            message: 'This email or phone number is already registered.',
+            code: CONTACT_ALREADY_REGISTERED_CODE,
+          });
+        },
+      );
+    });
+
+    describe('addRelative', () => {
+      const relative = {
+        firstName: 'Tunde',
+        lastName: 'Adeyemi',
+        relationship: RelationshipType.SPOUSE,
+      };
+
+      beforeEach(() => ownedByOthers());
+
+      it('returns field "email" for a taken email', async () => {
+        const response = await responseOf(
+          service.addRelative('member-1', 'church-1', {
+            ...relative,
+            email: TAKEN_EMAIL,
+          }),
+        );
+        expect(response).toEqual({
+          message: 'This email or phone number is already registered.',
+          code: CONTACT_ALREADY_REGISTERED_CODE,
+          field: 'email',
+        });
+        expect(prismaMock.$transaction).not.toHaveBeenCalled();
+      });
+
+      it('returns field "phone" for a taken phone in local format', async () => {
+        const response = await responseOf(
+          service.addRelative('member-1', 'church-1', {
+            ...relative,
+            phone: '08031234567',
+          }),
+        );
+        expect(response.field).toBe('phone');
+      });
+
+      it('maps a P2002 race on the phone index to field "phone"', async () => {
+        prismaMock.$transaction.mockRejectedValueOnce(
+          p2002('people_church_id_phone_key'),
+        );
+        const response = await responseOf(
+          service.addRelative('member-1', 'church-1', {
+            ...relative,
+            phone: '08030000000',
+          }),
+        );
+        expect(response.field).toBe('phone');
       });
     });
   });

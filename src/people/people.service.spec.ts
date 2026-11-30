@@ -428,6 +428,93 @@ describe('PeopleService', () => {
     });
   });
 
+  describe('contact conflicts name the taken field (Olive)', () => {
+    const TAKEN_EMAIL = 'taken@example.com';
+    const TAKEN_PHONE = '+2348031234567';
+    const existing = {
+      id: 'person-1',
+      churchId: 'church-1',
+      email: 'me@example.com',
+      phone: null,
+    };
+
+    beforeEach(() => {
+      prismaMock.church.findUnique.mockResolvedValue({ id: 'church-1' });
+      prismaMock.person.findFirst.mockImplementation(
+        ({
+          where,
+        }: {
+          where: { id?: unknown; email?: string; phone?: string };
+        }) => {
+          if (where.id === 'person-1') return Promise.resolve(existing);
+          if (where.email === TAKEN_EMAIL || where.phone === TAKEN_PHONE) {
+            return Promise.resolve({ id: 'someone-else' });
+          }
+          return Promise.resolve(null);
+        },
+      );
+    });
+
+    const p2002 = (target: unknown) =>
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: '6.0.0',
+        meta: { target },
+      });
+
+    it.each([
+      [{ email: TAKEN_EMAIL }, 'email'],
+      [{ phone: '08031234567' }, 'phone'],
+    ])('create with %p returns field "%s"', async (contact, field) => {
+      await expect(
+        service.create(
+          { firstName: 'A', lastName: 'B', ...contact },
+          'church-1',
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'CONTACT_ALREADY_REGISTERED', field },
+      });
+      expect(prismaMock.person.create).not.toHaveBeenCalled();
+    });
+
+    it('create maps a P2002 race on the phone index to field "phone"', async () => {
+      prismaMock.person.create.mockRejectedValue(
+        p2002('people_church_id_phone_key'),
+      );
+      await expect(
+        service.create(
+          { firstName: 'A', lastName: 'B', phone: '08030000000' },
+          'church-1',
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'CONTACT_ALREADY_REGISTERED', field: 'phone' },
+      });
+    });
+
+    it.each([
+      [{ email: TAKEN_EMAIL }, 'email'],
+      [{ phone: '+2348031234567' }, 'phone'],
+    ])('update with %p returns field "%s"', async (contact, field) => {
+      await expect(
+        service.update('person-1', contact, 'church-1'),
+      ).rejects.toMatchObject({
+        response: { code: 'CONTACT_ALREADY_REGISTERED', field },
+      });
+      expect(prismaMock.person.update).not.toHaveBeenCalled();
+    });
+
+    it('update maps a P2002 race on the email index to field "email"', async () => {
+      prismaMock.person.update.mockRejectedValue(
+        p2002('people_church_id_email_key'),
+      );
+      await expect(
+        service.update('person-1', { email: 'new@example.com' }, 'church-1'),
+      ).rejects.toMatchObject({
+        response: { code: 'CONTACT_ALREADY_REGISTERED', field: 'email' },
+      });
+    });
+  });
+
   describe('update', () => {
     it('should update person details and format dateOfBirth', async () => {
       prismaMock.person.findFirst.mockResolvedValue({ id: 'person-1' });

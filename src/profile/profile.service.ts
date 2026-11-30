@@ -39,11 +39,13 @@ import { MemberSessionService } from './member-session.service';
 import { MemberJwtPayload } from './guards/member-auth.guard';
 import { getPhoneCandidates, validatePinStrength } from './utils/pin.util';
 import {
-  CONTACT_ALREADY_REGISTERED_CODE,
-  CONTACT_ALREADY_REGISTERED_MESSAGE,
   CONTACT_REQUIRED_CODE,
   CONTACT_REQUIRED_MESSAGE,
 } from '../people/people.constants';
+import {
+  contactConflict,
+  contactFieldFromP2002,
+} from '../people/contact-conflict';
 
 export const PROFILE_LINK_TTL_MS = 30 * 60 * 1000;
 export const PROFILE_WHATSAPP_LINK_TTL_MS = 48 * 60 * 60 * 1000;
@@ -566,10 +568,7 @@ export class ProfileService {
           select: { id: true },
         });
         if (emailConflict) {
-          throw new ConflictException({
-            message: CONTACT_ALREADY_REGISTERED_MESSAGE,
-            code: CONTACT_ALREADY_REGISTERED_CODE,
-          });
+          throw contactConflict('email');
         }
       }
     }
@@ -587,10 +586,7 @@ export class ProfileService {
           select: { id: true },
         });
         if (phoneConflict) {
-          throw new ConflictException({
-            message: CONTACT_ALREADY_REGISTERED_MESSAGE,
-            code: CONTACT_ALREADY_REGISTERED_CODE,
-          });
+          throw contactConflict('phone');
         }
       }
     }
@@ -674,10 +670,7 @@ export class ProfileService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException({
-          message: CONTACT_ALREADY_REGISTERED_MESSAGE,
-          code: CONTACT_ALREADY_REGISTERED_CODE,
-        });
+        throw contactConflict(contactFieldFromP2002(error));
       }
       throw error;
     }
@@ -987,10 +980,7 @@ export class ProfileService {
         select: { id: true },
       });
       if (existingEmail) {
-        throw new ConflictException({
-          message: CONTACT_ALREADY_REGISTERED_MESSAGE,
-          code: CONTACT_ALREADY_REGISTERED_CODE,
-        });
+        throw contactConflict('email');
       }
     }
 
@@ -1000,10 +990,7 @@ export class ProfileService {
         select: { id: true },
       });
       if (existingPhone) {
-        throw new ConflictException({
-          message: CONTACT_ALREADY_REGISTERED_MESSAGE,
-          code: CONTACT_ALREADY_REGISTERED_CODE,
-        });
+        throw contactConflict('phone');
       }
     }
 
@@ -1088,10 +1075,7 @@ export class ProfileService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException({
-          message: CONTACT_ALREADY_REGISTERED_MESSAGE,
-          code: CONTACT_ALREADY_REGISTERED_CODE,
-        });
+        throw contactConflict(contactFieldFromP2002(error));
       }
       throw error;
     }
