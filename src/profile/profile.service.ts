@@ -154,8 +154,9 @@ export class ProfileService {
     membershipStatus?: string | null;
   }): Promise<string> {
     const jwtSecret = this.configService.get<string>('jwt.secret');
+    // Members use their own lifetime, never the staff access-token one.
     const jwtExpiresIn =
-      this.configService.get<string>('jwt.expiresIn') || '30d';
+      this.configService.get<string>('jwt.memberExpiresIn') || '30d';
 
     return this.jwtService.signAsync(
       {

@@ -17,6 +17,9 @@ export default () => ({
     expiresIn: process.env.JWT_EXPIRES_IN || '1d',
     refreshSecret: process.env.JWT_REFRESH_SECRET,
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
+    // Member (PWA) sessions slide: each GET /profile/me issues a new token,
+    // so this is how long a member can stay away before re-entering their PIN.
+    memberExpiresIn: process.env.MEMBER_JWT_EXPIRES_IN || '30d',
   },
   superAdmin: {
     email: process.env.SUPER_ADMIN_EMAIL || 'superadmin@church.org',

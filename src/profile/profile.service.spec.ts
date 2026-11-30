@@ -993,6 +993,47 @@ describe('ProfileService', () => {
       expect(result.accessToken).toBe('mock-member-jwt-token');
     });
 
+    describe('member token lifetime', () => {
+      const person = {
+        id: 'p-1',
+        churchId: 'church-1',
+        email: 'sarah@example.com',
+        phone: null,
+        membershipStatus: MembershipStatus.MEMBER,
+      };
+
+      it('signs member tokens with jwt.memberExpiresIn, not the staff jwt.expiresIn', async () => {
+        configServiceMock.get.mockImplementation((key: string) => {
+          if (key === 'jwt.secret') return 'secret';
+          if (key === 'jwt.expiresIn') return '3h';
+          if (key === 'jwt.memberExpiresIn') return '14d';
+          return undefined;
+        });
+
+        await service.generateMemberToken(person);
+
+        expect(jwtServiceMock.signAsync).toHaveBeenCalledWith(
+          expect.objectContaining({ aud: 'dove:member', type: 'MEMBER' }),
+          { secret: 'secret', expiresIn: '14d' },
+        );
+      });
+
+      it('defaults to 30d when jwt.memberExpiresIn is not configured', async () => {
+        configServiceMock.get.mockImplementation((key: string) => {
+          if (key === 'jwt.secret') return 'secret';
+          if (key === 'jwt.expiresIn') return '3h';
+          return undefined;
+        });
+
+        await service.generateMemberToken(person);
+
+        expect(jwtServiceMock.signAsync).toHaveBeenCalledWith(
+          expect.anything(),
+          { secret: 'secret', expiresIn: '30d' },
+        );
+      });
+    });
+
     it('throws UnauthorizedException when person is not found', async () => {
       prismaMock.person.findUnique.mockResolvedValue(null);
       await expect(service.getMe('non-existent')).rejects.toThrow(

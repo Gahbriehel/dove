@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
   validateSync,
 } from 'class-validator';
 
@@ -39,6 +40,14 @@ export class EnvironmentVariables {
   @IsString()
   @IsOptional()
   JWT_REFRESH_EXPIRES_IN: string = '7d';
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^\d+(ms|s|m|h|d|w|y)?$/, {
+    message:
+      'MEMBER_JWT_EXPIRES_IN must be a duration such as "30d", "12h" or a number of seconds',
+  })
+  MEMBER_JWT_EXPIRES_IN: string = '30d';
 
   @IsString()
   @IsOptional()
