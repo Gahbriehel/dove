@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateNotificationSettingsDto } from './dto/notification-settings.dto';
@@ -48,6 +48,14 @@ export class NotificationSettingsService {
    * Update notification settings for the church.
    */
   async updateSettings(churchId: string, dto: UpdateNotificationSettingsDto) {
+    for (const slot of dto.encouragementSlots ?? []) {
+      if (slot.from && slot.to && slot.from >= slot.to) {
+        throw new BadRequestException(
+          'Random encouragement slots need `to` to be later than `from`',
+        );
+      }
+    }
+
     const current = await this.getSettings(churchId);
 
     const scriptureSendTime =

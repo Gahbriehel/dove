@@ -6,6 +6,7 @@ import {
   getLagosTimeParts,
   getTodayInLagos,
   lagosTimeToUtc,
+  pickTimeInWindow,
   stripMarkdownAndTruncate,
 } from './utils/push-time.util';
 
@@ -94,6 +95,28 @@ describe('push-time.util', () => {
       const parts = getLagosTimeParts(utcDate);
       expect(parts.dateStr).toBe('2026-11-08');
       expect(parts.timeStr).toBe('00:30');
+    });
+  });
+
+  describe('pickTimeInWindow', () => {
+    it('is deterministic for the same seed', () => {
+      expect(pickTimeInWindow('a:2026-11-08', '09:00', '19:00')).toBe(
+        pickTimeInWindow('a:2026-11-08', '09:00', '19:00'),
+      );
+    });
+
+    it('always lands inside the window and varies by seed', () => {
+      const picks = new Set<string>();
+      for (let d = 1; d <= 60; d++) {
+        const t = pickTimeInWindow(`c:2026-11-${d}`, '09:00', '19:00');
+        expect(t >= '09:00' && t <= '19:00').toBe(true);
+        picks.add(t);
+      }
+      expect(picks.size).toBeGreaterThan(10);
+    });
+
+    it('returns the only minute when from equals to', () => {
+      expect(pickTimeInWindow('x', '10:15', '10:15')).toBe('10:15');
     });
   });
 });

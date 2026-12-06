@@ -11,6 +11,7 @@ import {
   formatTime12h,
   getLagosTimeParts,
   lagosTimeToUtc,
+  pickTimeInWindow,
   stripMarkdownAndTruncate,
 } from './utils/push-time.util';
 
@@ -134,6 +135,43 @@ export class PushTickService {
       claimed: claimed.map((c) => c.key),
       at: now.toISOString(),
     };
+  }
+
+  /**
+   * Send a one-off announcement now (not tied to the cron schedule).
+   * The unique `key` is claimed in notification_log first, so the same
+   * announcement can never be sent twice. Returns false if already claimed.
+   */
+  async announce(
+    candidate: Omit<TickCandidate, 'dueInstant'>,
+  ): Promise<boolean> {
+    try {
+      await this.prisma.notificationLog.create({
+        data: {
+          churchId: candidate.churchId,
+          key: candidate.key,
+          topic: candidate.topic,
+          title: candidate.title,
+          body: candidate.body,
+          url: candidate.url,
+          recipients: 0,
+          delivered: 0,
+          failed: 0,
+        },
+      });
+    } catch (err: unknown) {
+      const errorObj = err as { code?: string };
+      if (errorObj?.code === 'P2002') return false;
+      throw err;
+    }
+
+    const claimed: TickCandidate = { ...candidate, dueInstant: new Date() };
+    setImmediate(() => {
+      this.dispatchClaimed([claimed]).catch((err) => {
+        this.logger.error('Background announcement dispatch failed', err);
+      });
+    });
+    return true;
   }
 
   /**
@@ -426,14 +464,28 @@ export class PushTickService {
       const slots = Array.isArray(settings.encouragementSlots)
         ? (settings.encouragementSlots as Array<{
             day: number;
-            time: string;
+            time?: string;
+            from?: string;
+            to?: string;
           }>)
         : [];
 
       const todaySlots = slots.filter((s) => s.day === lagosDayOfWeek);
 
       for (const slot of todaySlots) {
-        // Among isActive messages, take the one with the oldest lastSentAt (never-sent first)
+        const isRandom = !slot.time && !!slot.from && !!slot.to;
+        const slotTime = isRandom
+          ? pickTimeInWindow(
+              `${settings.churchId}:${lagosDateStr}:${slot.from}-${slot.to}`,
+              slot.from as string,
+              slot.to as string,
+            )
+          : slot.time;
+        if (!slotTime) continue;
+
+        // Fixed slots take the oldest-sent message (never-sent first).
+        // Random slots pick at random from the less recently sent half of the pool,
+        // so the order feels unpredictable without repeating a message too soon.
         const messages = await this.prisma.encouragementMessage.findMany({
           where: {
             churchId: settings.churchId,
@@ -443,7 +495,7 @@ export class PushTickService {
             { lastSentAt: { sort: 'asc', nulls: 'first' } },
             { createdAt: 'asc' },
           ],
-          take: 1,
+          ...(isRandom ? {} : { take: 1 }),
         });
 
         if (messages.length === 0) {
@@ -451,15 +503,20 @@ export class PushTickService {
           continue;
         }
 
-        const message = messages[0];
-        const dueInstant = lagosTimeToUtc(lagosDateStr, slot.time);
+        const message = isRandom
+          ? messages[Math.floor(Math.random() * Math.ceil(messages.length / 2))]
+          : messages[0];
+        const dueInstant = lagosTimeToUtc(lagosDateStr, slotTime);
         const body = message.reference
           ? `${message.text} — ${message.reference}`
           : message.text;
 
         candidates.push({
           churchId: settings.churchId,
-          key: `encouragement:${lagosDateStr}:${slot.time}`,
+          // Random slots key on the window, so editing the window re-arms the slot.
+          key: isRandom
+            ? `encouragement:${lagosDateStr}:${slot.from}-${slot.to}`
+            : `encouragement:${lagosDateStr}:${slot.time}`,
           topic: 'encouragement',
           title: 'A word for you',
           body,

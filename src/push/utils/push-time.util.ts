@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+
 /**
  * Date and time utilities for Web Push & Night Prayer in Africa/Lagos (UTC+1).
  */
@@ -101,4 +103,25 @@ export function addDaysToDateStr(dateStr: string, days: number): string {
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(d.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${dd}`;
+}
+
+/**
+ * Picks a minute inside the [from, to] window (HH:mm, inclusive) from a seed.
+ * Deterministic: the same seed always gives the same time, so every cron tick
+ * agrees on when today's "random" send is due and its log key stays stable.
+ */
+export function pickTimeInWindow(
+  seed: string,
+  from: string,
+  to: string,
+): string {
+  const toMinutes = (t: string) => {
+    const [h, m] = t.split(':').map(Number);
+    return h * 60 + m;
+  };
+  const start = toMinutes(from);
+  const span = Math.max(toMinutes(to) - start, 0);
+  const hash = createHash('sha256').update(seed).digest().readUInt32BE(0);
+  const picked = start + (hash % (span + 1));
+  return `${String(Math.floor(picked / 60)).padStart(2, '0')}:${String(picked % 60).padStart(2, '0')}`;
 }

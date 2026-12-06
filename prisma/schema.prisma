@@ -131,6 +131,7 @@ model Church {
   pushSubscriptions     PushSubscription[]
   nightPrayer           NightPrayer?
   encouragementMessages EncouragementMessage[]
+  socialLinks           SocialLink[]
   notificationSettings  NotificationSettings?
   relationships         PersonRelationship[]
 
@@ -877,4 +878,21 @@ model NotificationLog {
 
   @@index([churchId, createdAt])
   @@map("notification_log")
+}
+
+model SocialLink {
+  id        String   @id @default(uuid())
+  churchId  String   @map("church_id")
+  platform  String   @db.VarChar(20)
+  url       String   @db.VarChar(500)
+  handle    String?  @db.VarChar(100)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+
+  @@unique([churchId, platform])
+  @@index([churchId, sortOrder])
+  @@map("social_links")
 }

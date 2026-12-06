@@ -32,6 +32,7 @@ import { GivingAccountsModule } from './giving-accounts/giving-accounts.module';
 import { ConfessionsModule } from './confessions/confessions.module';
 import { ScripturesModule } from './scriptures/scriptures.module';
 import { PushModule } from './push/push.module';
+import { SocialLinksModule } from './social-links/social-links.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
@@ -108,6 +109,7 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
     ConfessionsModule,
     ScripturesModule,
     PushModule,
+    SocialLinksModule,
   ],
   controllers: [],
   providers: [

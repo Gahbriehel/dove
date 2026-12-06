@@ -10,8 +10,11 @@ import {
   Matches,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
+
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export class EncouragementSlotDto {
   @ApiProperty({
@@ -25,16 +28,42 @@ export class EncouragementSlotDto {
   @Max(6)
   day: number;
 
-  @ApiProperty({
-    description: 'Time of day in HH:mm format (Africa/Lagos timezone)',
+  @ApiPropertyOptional({
+    description:
+      'FIXED slot: exact time of day in HH:mm (Africa/Lagos). Use either `time`, or `from` + `to`, not both.',
     example: '12:30',
   })
+  @ValidateIf((o: EncouragementSlotDto) => !o.from && !o.to)
   @IsString()
   @IsNotEmpty()
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, {
+  @Matches(TIME_PATTERN, {
     message: 'time must be in HH:mm format (00:00 to 23:59)',
   })
-  time: string;
+  time?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'RANDOM slot: start of the window in HH:mm (Africa/Lagos). Requires `to`. A send time inside the window is chosen at random, once per day.',
+    example: '09:00',
+  })
+  @ValidateIf((o: EncouragementSlotDto) => !o.time)
+  @IsString()
+  @Matches(TIME_PATTERN, {
+    message: 'from must be in HH:mm format (00:00 to 23:59)',
+  })
+  from?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'RANDOM slot: end of the window in HH:mm (Africa/Lagos). Must be later than `from`.',
+    example: '19:00',
+  })
+  @ValidateIf((o: EncouragementSlotDto) => !o.time)
+  @IsString()
+  @Matches(TIME_PATTERN, {
+    message: 'to must be in HH:mm format (00:00 to 23:59)',
+  })
+  to?: string;
 }
 
 export class UpdateNotificationSettingsDto {
@@ -53,9 +82,12 @@ export class UpdateNotificationSettingsDto {
 
   @ApiPropertyOptional({
     description:
-      'Scheduled weekday and time slots for encouragement pushes (max 14 slots)',
+      'Scheduled weekday slots for encouragement pushes (max 14). A slot is either fixed (`time`) or random (`from` + `to`)',
     type: [EncouragementSlotDto],
-    example: [{ day: 2, time: '12:30' }],
+    example: [
+      { day: 2, time: '12:30' },
+      { day: 5, from: '09:00', to: '19:00' },
+    ],
   })
   @IsOptional()
   @IsArray()

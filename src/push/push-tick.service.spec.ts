@@ -257,6 +257,44 @@ describe('PushTickService', () => {
     });
   });
 
+  describe('announce (one-off sends)', () => {
+    it('claims the key, then dispatches to topic subscribers', async () => {
+      prismaMock.notificationLog.create.mockResolvedValue({});
+      prismaMock.pushSubscription.findMany.mockResolvedValue([
+        { endpoint: 'e1', topics: ['encouragement'] },
+        { endpoint: 'e2', topics: ['night-prayer'] },
+      ]);
+      const sent = await service.announce({
+        churchId: 'church-1',
+        key: 'social-link:1',
+        topic: 'encouragement',
+        title: 'T',
+        body: 'B',
+        url: '/#socials',
+        tag: 'social-link',
+      });
+      expect(sent).toBe(true);
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      expect(pushServiceMock.sendToSubscription).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not send twice for an already-claimed key', async () => {
+      prismaMock.notificationLog.create.mockRejectedValue({ code: 'P2002' });
+      const sent = await service.announce({
+        churchId: 'church-1',
+        key: 'social-link:1',
+        topic: 'encouragement',
+        title: 'T',
+        body: 'B',
+        url: '/#socials',
+        tag: 'social-link',
+      });
+      expect(sent).toBe(false);
+      expect(pushServiceMock.sendToSubscription).not.toHaveBeenCalled();
+    });
+  });
+
   describe('Encouragement rotation order', () => {
     it('picks never-sent message first, then oldest lastSentAt', async () => {
       // Lagos 2026-11-08 is Sunday (day 0)
@@ -294,6 +332,38 @@ describe('PushTickService', () => {
           ],
         }),
       );
+    });
+
+    it('fires a random-window slot once, at a stable time inside the window', async () => {
+      const settings = [
+        {
+          churchId: 'church-1',
+          encouragementSlots: [{ day: 0, from: '09:00', to: '19:00' }],
+        },
+      ];
+      prismaMock.notificationSettings.findMany.mockResolvedValue(settings);
+      prismaMock.encouragementMessage.findMany.mockResolvedValue([
+        { id: 'm1', text: 'One', reference: null, lastSentAt: null },
+        { id: 'm2', text: 'Two', reference: null, lastSentAt: null },
+      ]);
+      prismaMock.notificationLog.create.mockResolvedValue({});
+
+      // Sweep the Lagos day in 5-minute ticks: exactly one tick should claim it.
+      let claimedTicks = 0;
+      for (let m = 0; m < 24 * 60; m += 5) {
+        const now = new Date(Date.UTC(2026, 10, 8, 0, 0) + m * 60_000);
+        const result = await service.processTick(now);
+        if (result.claimed.includes('encouragement:2026-11-08:09:00-19:00')) {
+          claimedTicks++;
+          const lagosHour = (now.getUTCHours() + 1) % 24;
+          expect(lagosHour).toBeGreaterThanOrEqual(9);
+          expect(lagosHour).toBeLessThanOrEqual(19);
+        }
+      }
+      // create() mock never rejects here, so every due tick claims; the 10 min
+      // due-window spans two 5-minute ticks, so the unique key is what dedupes in prod.
+      expect(claimedTicks).toBeGreaterThanOrEqual(1);
+      expect(claimedTicks).toBeLessThanOrEqual(2);
     });
 
     it('skips slot and does not log when no active encouragement messages exist', async () => {
