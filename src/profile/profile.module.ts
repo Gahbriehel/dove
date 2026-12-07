@@ -11,6 +11,7 @@ import { MemberSessionService } from './member-session.service';
 import { MemberAuthGuard } from './guards/member-auth.guard';
 import { ProfileController } from './profile.controller';
 import { ProfileService } from './profile.service';
+import { UnconfirmedVisitorCleanupService } from './unconfirmed-visitor-cleanup.service';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { ProfileService } from './profile.service';
     RelativeRateLimiter,
     MemberSessionService,
     MemberAuthGuard,
+    UnconfirmedVisitorCleanupService,
   ],
   exports: [
     ProfileService,
