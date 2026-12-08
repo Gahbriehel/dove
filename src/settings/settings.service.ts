@@ -65,7 +65,12 @@ export class SettingsService {
     const churchId = await this.prisma.getDefaultChurchId();
     const church = await this.prisma.church.findUnique({
       where: { id: churchId },
-      select: { name: true, shortName: true, phone: true, whatsappNumber: true },
+      select: {
+        name: true,
+        shortName: true,
+        phone: true,
+        whatsappNumber: true,
+      },
     });
     if (!church) throw new NotFoundException('Church record not found');
     return {
