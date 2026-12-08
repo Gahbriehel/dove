@@ -11,6 +11,7 @@ import { UpdateMessageTemplateDto } from './dto/update-message-template.dto';
 import {
   resolveAdminName,
   resolveChurchLabel,
+  TEMPLATE_PLACEHOLDERS,
   TemplateRenderer,
 } from './template-renderer';
 
@@ -120,6 +121,7 @@ export class MessageTemplatesService {
         firstName: 'Sarah',
         adminName: user ? resolveAdminName(user) : 'Pastor John',
         churchName: church ? resolveChurchLabel(church) : 'Your Church',
+        profileLink: '[profile link]',
       }),
       unknownPlaceholders: unknown,
     };
@@ -150,7 +152,7 @@ export class MessageTemplatesService {
     const unknown = TemplateRenderer.findUnknownPlaceholders(body);
     if (unknown.length > 0) {
       throw new BadRequestException(
-        `Unknown placeholder${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Allowed: {{firstName}}, {{adminName}}, {{churchName}}`,
+        `Unknown placeholder${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Allowed: ${TEMPLATE_PLACEHOLDERS.map((name) => `{{${name}}}`).join(', ')}`,
       );
     }
   }
