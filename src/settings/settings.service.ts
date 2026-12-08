@@ -60,6 +60,22 @@ export class SettingsService {
     };
   }
 
+  /** Unauthenticated callers get only what is safe to show on a sign-in page. */
+  async getPublicChurchContact() {
+    const churchId = await this.prisma.getDefaultChurchId();
+    const church = await this.prisma.church.findUnique({
+      where: { id: churchId },
+      select: { name: true, shortName: true, phone: true, whatsappNumber: true },
+    });
+    if (!church) throw new NotFoundException('Church record not found');
+    return {
+      name: church.name,
+      shortName: church.shortName ?? null,
+      phone: church.phone ?? null,
+      whatsappNumber: church.whatsappNumber ?? null,
+    };
+  }
+
   async getChurchSettings(userChurchId?: string) {
     const churchId = userChurchId || (await this.prisma.getDefaultChurchId());
 

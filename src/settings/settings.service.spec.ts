@@ -136,4 +136,30 @@ describe('SettingsService', () => {
       expect(prisma.user.update).not.toHaveBeenCalled();
     });
   });
+
+  describe('getPublicChurchContact', () => {
+    it('returns only the public contact fields of the default church', async () => {
+      prisma.church.findUnique.mockResolvedValue({
+        name: church.name,
+        shortName: church.shortName,
+        phone: null,
+        whatsappNumber: church.whatsappNumber,
+      });
+      await expect(service.getPublicChurchContact()).resolves.toEqual({
+        name: church.name,
+        shortName: church.shortName,
+        phone: null,
+        whatsappNumber: church.whatsappNumber,
+      });
+      expect(prisma.church.findUnique).toHaveBeenCalledWith({
+        where: { id: 'church-1' },
+        select: {
+          name: true,
+          shortName: true,
+          phone: true,
+          whatsappNumber: true,
+        },
+      });
+    });
+  });
 });
