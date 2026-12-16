@@ -128,4 +128,13 @@ export class CreateEventDto {
   @IsEnum(EventStatus)
   @IsOptional()
   status?: EventStatus;
+
+  @ApiPropertyOptional({
+    description:
+      'Push all subscribed members an announcement when this save publishes the event. Each event is announced at most once.',
+    default: false,
+  })
+  @IsBoolean()
+  @IsOptional()
+  notify?: boolean;
 }

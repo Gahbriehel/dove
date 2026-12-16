@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ConfessionStatus, ScriptureStatus } from '@prisma/client';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { PushTopic } from './dto/subscribe.dto';
+import { ALWAYS_ON_TOPICS, NotificationTopic } from './dto/subscribe.dto';
 import { PushService } from './push.service';
 import {
   diffDays,
@@ -18,7 +18,7 @@ import {
 export interface TickCandidate {
   churchId: string;
   key: string;
-  topic: PushTopic;
+  topic: NotificationTopic;
   title: string;
   body: string;
   url: string;
@@ -184,7 +184,11 @@ export class PushTickService {
           where: { churchId: candidate.churchId },
         });
 
+        const alwaysOn = (ALWAYS_ON_TOPICS as readonly string[]).includes(
+          candidate.topic,
+        );
         const targetSubs = subscriptions.filter((sub) => {
+          if (alwaysOn) return true;
           const topics = Array.isArray(sub.topics)
             ? (sub.topics as string[])
             : [];

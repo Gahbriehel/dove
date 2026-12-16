@@ -1,21 +1,28 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { EventStatus, Prisma, RegistrationStatus } from '@prisma/client';
+import { Event, EventStatus, Prisma, RegistrationStatus } from '@prisma/client';
 import { type ActiveUserData } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { PushTickService } from '../push/push-tick.service';
 import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { QueryEventDto } from './dto/query-event.dto';
 
 @Injectable()
 export class EventsService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(EventsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly pushTickService: PushTickService,
+  ) {}
 
   async create(createEventDto: CreateEventDto, userChurchId?: string) {
-    const { startDate, endDate, ...rest } = createEventDto;
+    const { startDate, endDate, notify, ...rest } = createEventDto;
 
     const churchId = userChurchId || (await this.prisma.getDefaultChurchId());
 
@@ -30,7 +37,7 @@ export class EventsService {
       throw new BadRequestException('startDate must be earlier than endDate');
     }
 
-    return this.prisma.event.create({
+    const event = await this.prisma.event.create({
       data: {
         ...rest,
         startDate: new Date(startDate),
@@ -38,6 +45,12 @@ export class EventsService {
         churchId,
       },
     });
+
+    if (notify && event.status === EventStatus.PUBLISHED) {
+      await this.announce(event);
+    }
+
+    return event;
   }
 
   async findAll(
@@ -216,7 +229,7 @@ export class EventsService {
   ) {
     const existing = await this.findOne(id, userChurchId);
 
-    const { startDate, endDate, ...rest } = updateEventDto;
+    const { startDate, endDate, notify, ...rest } = updateEventDto;
 
     const effectiveStart = startDate ? new Date(startDate) : existing.startDate;
     const effectiveEnd = endDate ? new Date(endDate) : existing.endDate;
@@ -252,10 +265,20 @@ export class EventsService {
       data.endDate = new Date(endDate);
     }
 
-    return this.prisma.event.update({
+    const event = await this.prisma.event.update({
       where: { id },
       data,
     });
+
+    if (
+      notify &&
+      existing.status !== EventStatus.PUBLISHED &&
+      event.status === EventStatus.PUBLISHED
+    ) {
+      await this.announce(event);
+    }
+
+    return event;
   }
 
   async remove(id: string, userChurchId?: string) {
@@ -266,5 +289,42 @@ export class EventsService {
     });
 
     return { message: `Event with ID "${id}" deleted successfully` };
+  }
+
+  /**
+   * Push a new-event announcement to every subscriber (the events topic is
+   * always on). The key is claimed once per event, so it is never sent twice.
+   * A failed announcement must never fail the save, so errors are only logged.
+   */
+  private async announce(event: Event) {
+    try {
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Africa/Lagos',
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        })
+          .formatToParts(event.startDate)
+          .map((p) => [p.type, p.value]),
+      );
+      const when = `${parts.weekday}, ${parts.day} ${parts.month}, ${parts.hour}:${parts.minute} ${String(parts.dayPeriod).toUpperCase()}`;
+      const body = [when, event.location?.trim()].filter(Boolean).join(' · ');
+
+      await this.pushTickService.announce({
+        churchId: event.churchId,
+        key: `event:${event.id}`,
+        topic: 'events',
+        title: `New event: ${event.title}`,
+        body: `${body}. Tap for details.`,
+        url: `/events/${event.id}`,
+        tag: `event-${event.id}`,
+      });
+    } catch (err) {
+      this.logger.error(`Failed to announce event ${event.id}`, err);
+    }
   }
 }

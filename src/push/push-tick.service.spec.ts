@@ -293,6 +293,32 @@ describe('PushTickService', () => {
       expect(sent).toBe(false);
       expect(pushServiceMock.sendToSubscription).not.toHaveBeenCalled();
     });
+
+    it('sends always-on topics (events) to every subscriber, whatever their topics', async () => {
+      prismaMock.notificationLog.create.mockResolvedValue({});
+      prismaMock.pushSubscription.findMany.mockResolvedValue([
+        { endpoint: 'e1', topics: ['encouragement'] },
+        { endpoint: 'e2', topics: ['night-prayer'] },
+        { endpoint: 'e3', topics: [] },
+      ]);
+      const sent = await service.announce({
+        churchId: 'church-1',
+        key: 'event:1',
+        topic: 'events',
+        title: 'New event: Vigil',
+        body: 'B',
+        url: '/events/1',
+        tag: 'event-1',
+      });
+      expect(sent).toBe(true);
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+      expect(pushServiceMock.sendToSubscription).toHaveBeenCalledTimes(3);
+      expect(prismaMock.notificationLog.update).toHaveBeenCalledWith({
+        where: { key: 'event:1' },
+        data: { recipients: 3, delivered: 3, failed: 0 },
+      });
+    });
   });
 
   describe('Encouragement rotation order', () => {

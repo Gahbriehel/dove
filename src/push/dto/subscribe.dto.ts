@@ -22,6 +22,16 @@ export const ALLOWED_TOPICS = [
 
 export type PushTopic = (typeof ALLOWED_TOPICS)[number];
 
+/**
+ * Topics every subscriber receives, whatever their saved preferences.
+ * Kept out of ALLOWED_TOPICS so a device can neither opt in nor out.
+ */
+export const ALWAYS_ON_TOPICS = ['events'] as const;
+
+export type AlwaysOnTopic = (typeof ALWAYS_ON_TOPICS)[number];
+
+export type NotificationTopic = PushTopic | AlwaysOnTopic;
+
 export class PushSubscriptionKeysDto {
   @ApiProperty({ description: 'P256DH public key' })
   @IsString()

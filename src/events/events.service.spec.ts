@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { EventCategory, EventStatus, RegistrationStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PushTickService } from '../push/push-tick.service';
 import { EventsService } from './events.service';
 
 describe('EventsService', () => {
@@ -22,6 +23,7 @@ describe('EventsService', () => {
       count: jest.Mock;
     };
   };
+  let pushTickMock: { announce: jest.Mock };
 
   beforeEach(async () => {
     prismaMock = {
@@ -41,6 +43,8 @@ describe('EventsService', () => {
       },
     };
 
+    pushTickMock = { announce: jest.fn().mockResolvedValue(true) };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         EventsService,
@@ -48,6 +52,7 @@ describe('EventsService', () => {
           provide: PrismaService,
           useValue: prismaMock,
         },
+        { provide: PushTickService, useValue: pushTickMock },
       ],
     }).compile();
 
@@ -294,6 +299,121 @@ describe('EventsService', () => {
       await expect(
         service.update('event-1', { capacity: 50 }, 'church-1'),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('new-event announcements', () => {
+    const saved = {
+      id: 'event-1',
+      churchId: 'church-1',
+      title: 'Crossover Vigil',
+      location: 'Main Auditorium',
+      status: EventStatus.PUBLISHED,
+      startDate: new Date('2026-12-31T21:00:00Z'),
+      endDate: new Date('2027-01-01T03:00:00Z'),
+    };
+    const dates = {
+      startDate: '2026-12-31T21:00:00Z',
+      endDate: '2027-01-01T03:00:00Z',
+    };
+
+    beforeEach(() => {
+      prismaMock.church.findUnique.mockResolvedValue({ id: 'church-1' });
+    });
+
+    it('announces when an event is created published with notify', async () => {
+      prismaMock.event.create.mockResolvedValue(saved);
+
+      await service.create(
+        {
+          title: 'Crossover Vigil',
+          status: EventStatus.PUBLISHED,
+          notify: true,
+          ...dates,
+        },
+        'church-1',
+      );
+
+      expect(
+        (prismaMock.event.create.mock.calls[0] as [{ data: object }])[0].data,
+      ).not.toHaveProperty('notify');
+      expect(pushTickMock.announce).toHaveBeenCalledWith({
+        churchId: 'church-1',
+        key: 'event:event-1',
+        topic: 'events',
+        title: 'New event: Crossover Vigil',
+        body: 'Thu, 31 Dec, 10:00 PM · Main Auditorium. Tap for details.',
+        url: '/events/event-1',
+        tag: 'event-event-1',
+      });
+    });
+
+    it('does not announce a draft, or without notify', async () => {
+      prismaMock.event.create.mockResolvedValueOnce({
+        ...saved,
+        status: EventStatus.DRAFT,
+      });
+      await service.create(
+        { title: 'Crossover Vigil', notify: true, ...dates },
+        'church-1',
+      );
+
+      prismaMock.event.create.mockResolvedValueOnce(saved);
+      await service.create(
+        { title: 'Crossover Vigil', status: EventStatus.PUBLISHED, ...dates },
+        'church-1',
+      );
+
+      expect(pushTickMock.announce).not.toHaveBeenCalled();
+    });
+
+    it('announces when a draft is published on update', async () => {
+      prismaMock.event.findFirst.mockResolvedValue({
+        ...saved,
+        status: EventStatus.DRAFT,
+      });
+      prismaMock.event.update.mockResolvedValue(saved);
+
+      await service.update(
+        'event-1',
+        { status: EventStatus.PUBLISHED, notify: true },
+        'church-1',
+      );
+
+      expect(
+        (prismaMock.event.update.mock.calls[0] as [{ data: object }])[0].data,
+      ).not.toHaveProperty('notify');
+      expect(pushTickMock.announce).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not announce edits to an already-published event', async () => {
+      prismaMock.event.findFirst.mockResolvedValue(saved);
+      prismaMock.event.update.mockResolvedValue(saved);
+
+      await service.update(
+        'event-1',
+        { title: 'Crossover Vigil 2026', notify: true },
+        'church-1',
+      );
+
+      expect(pushTickMock.announce).not.toHaveBeenCalled();
+    });
+
+    it('still saves the event when the announcement fails', async () => {
+      prismaMock.event.create.mockResolvedValue(saved);
+      pushTickMock.announce.mockRejectedValue(new Error('push down'));
+
+      await expect(
+        service.create(
+          {
+            title: 'Crossover Vigil',
+            status: EventStatus.PUBLISHED,
+            notify: true,
+            ...dates,
+          },
+          'church-1',
+        ),
+      ).resolves.toEqual(saved);
     });
   });
 });
