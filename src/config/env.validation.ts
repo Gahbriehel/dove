@@ -1,11 +1,14 @@
 import { plainToInstance } from 'class-transformer';
 import {
   IsEnum,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
   IsUrl,
   Matches,
+  Max,
+  Min,
   validateSync,
 } from 'class-validator';
 
@@ -100,6 +103,12 @@ export class EnvironmentVariables {
   @IsString()
   @IsOptional()
   PUSH_TIMEZONE: string = 'Africa/Lagos';
+
+  @IsInt()
+  @Min(0)
+  @Max(23)
+  @IsOptional()
+  ADMIN_DIGEST_HOUR: number = 18;
 }
 
 export function validate(config: Record<string, unknown>) {

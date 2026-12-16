@@ -81,11 +81,18 @@ describe('CheckInsController', () => {
       outcome: 'Spoke with member',
     };
     serviceMock.update.mockResolvedValue({ id: 'checkin-1', ...dto });
-    const result = await controller.update('checkin-1', dto, 'church-1');
+    const currentUser: ActiveUserData = {
+      sub: 'user-actor',
+      email: 'actor@church.org',
+      roles: ['ADMIN'],
+      churchId: 'church-1',
+    };
+    const result = await controller.update('checkin-1', dto, currentUser);
     expect(serviceMock.update).toHaveBeenCalledWith(
       'checkin-1',
       dto,
       'church-1',
+      'user-actor',
     );
     expect(result.status).toBe(CheckInStatus.COMPLETED);
   });

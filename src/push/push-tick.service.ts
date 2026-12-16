@@ -2,6 +2,7 @@ import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ConfessionStatus, ScriptureStatus } from '@prisma/client';
 import * as crypto from 'crypto';
+import { AdminNotificationDigestService } from '../admin-notifications/admin-notification-digest.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ALWAYS_ON_TOPICS, NotificationTopic } from './dto/subscribe.dto';
 import { PushService } from './push.service';
@@ -35,6 +36,7 @@ export class PushTickService {
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
     private readonly pushService: PushService,
+    private readonly adminDigestService: AdminNotificationDigestService,
   ) {}
 
   /**
@@ -72,6 +74,7 @@ export class PushTickService {
    */
   async processTick(now: Date = new Date()): Promise<{
     claimed: string[];
+    digestsClaimed: number;
     at: string;
   }> {
     const { dateStr: lagosDateStr, dayOfWeek: lagosDayOfWeek } =
@@ -131,8 +134,17 @@ export class PushTickService {
       });
     }
 
+    // Daily admin unread digest; a failure here must not break push delivery.
+    let digestsClaimed = 0;
+    try {
+      digestsClaimed = await this.adminDigestService.processDigests(now);
+    } catch (err) {
+      this.logger.error('Admin unread digest step failed', err);
+    }
+
     return {
       claimed: claimed.map((c) => c.key),
+      digestsClaimed,
       at: now.toISOString(),
     };
   }

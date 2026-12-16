@@ -134,36 +134,41 @@ model Church {
   socialLinks           SocialLink[]
   notificationSettings  NotificationSettings?
   relationships         PersonRelationship[]
+  adminNotifications    AdminNotification[]
 
   @@map("churches")
 }
 
 model User {
-  id                String              @id @default(uuid())
-  churchId          String              @map("church_id")
-  email             String              @unique @db.VarChar(255)
-  passwordHash      String              @map("password_hash") @db.VarChar(255)
-  firstName         String              @map("first_name") @db.VarChar(100)
-  lastName          String              @map("last_name") @db.VarChar(100)
-  displayName       String?             @map("display_name") @db.VarChar(100)
-  phone             String?             @db.VarChar(50)
-  isActive          Boolean             @default(true) @map("is_active")
-  lastActive        DateTime?           @map("last_active")
-  emailStatus       EmailDeliveryStatus @default(DELIVERABLE) @map("email_status")
-  emailBounceReason String?             @map("email_bounce_reason") @db.Text
-  emailBouncedAt    DateTime?           @map("email_bounced_at")
-  createdAt         DateTime            @default(now()) @map("created_at")
-  updatedAt         DateTime            @updatedAt @map("updated_at")
+  id                        String              @id @default(uuid())
+  churchId                  String              @map("church_id")
+  email                     String              @unique @db.VarChar(255)
+  passwordHash              String              @map("password_hash") @db.VarChar(255)
+  firstName                 String              @map("first_name") @db.VarChar(100)
+  lastName                  String              @map("last_name") @db.VarChar(100)
+  displayName               String?             @map("display_name") @db.VarChar(100)
+  phone                     String?             @db.VarChar(50)
+  isActive                  Boolean             @default(true) @map("is_active")
+  lastActive                DateTime?           @map("last_active")
+  emailStatus               EmailDeliveryStatus @default(DELIVERABLE) @map("email_status")
+  emailBounceReason         String?             @map("email_bounce_reason") @db.Text
+  emailBouncedAt            DateTime?           @map("email_bounced_at")
+  notificationDigestEnabled Boolean             @default(true) @map("notification_digest_enabled")
+  createdAt                 DateTime            @default(now()) @map("created_at")
+  updatedAt                 DateTime            @updatedAt @map("updated_at")
 
-  church                Church             @relation(fields: [churchId], references: [id], onDelete: Cascade)
-  userRoles             UserRole[]
-  refreshTokens         RefreshToken[]
-  passwordResetTokens   PasswordResetToken[]
-  sentBirthdayGreetings BirthdayGreeting[] @relation("SentBirthdayGreetings")
-  createdCheckIns       PastoralCheckIn[]  @relation("CheckInCreatedBy")
-  assignedCheckIns      PastoralCheckIn[]  @relation("CheckInAssignedTo")
-  outreachMessages      OutreachMessage[]  @relation("OutreachSentBy")
-  person                Person?            @relation("UserPerson")
+  church                   Church                    @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  userRoles                UserRole[]
+  refreshTokens            RefreshToken[]
+  passwordResetTokens      PasswordResetToken[]
+  sentBirthdayGreetings    BirthdayGreeting[]        @relation("SentBirthdayGreetings")
+  createdCheckIns          PastoralCheckIn[]         @relation("CheckInCreatedBy")
+  assignedCheckIns         PastoralCheckIn[]         @relation("CheckInAssignedTo")
+  outreachMessages         OutreachMessage[]         @relation("OutreachSentBy")
+  person                   Person?                   @relation("UserPerson")
+  adminNotifications       AdminNotification[]       @relation("AdminNotificationRecipient")
+  causedAdminNotifications AdminNotification[]       @relation("AdminNotificationActor")
+  adminNotificationDigests AdminNotificationDigest[]
 
   @@index([churchId])
   @@map("users")
@@ -895,4 +900,42 @@ model SocialLink {
   @@unique([churchId, platform])
   @@index([churchId, sortOrder])
   @@map("social_links")
+}
+
+model AdminNotification {
+  id         String    @id @default(uuid())
+  churchId   String    @map("church_id")
+  userId     String    @map("user_id")
+  actorId    String?   @map("actor_id")
+  type       String    @db.VarChar(50)
+  title      String    @db.VarChar(150)
+  body       String?   @db.VarChar(300)
+  entityType String?   @map("entity_type") @db.VarChar(30)
+  entityId   String?   @map("entity_id")
+  personId   String?   @map("person_id")
+  readAt     DateTime? @map("read_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  user   User   @relation("AdminNotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor  User?  @relation("AdminNotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+  @@index([churchId])
+  @@index([actorId])
+  @@map("admin_notifications")
+}
+
+model AdminNotificationDigest {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  digestDate  String   @map("digest_date") @db.VarChar(10)
+  unreadCount Int      @map("unread_count")
+  sentAt      DateTime @default(now()) @map("sent_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, digestDate])
+  @@map("admin_notification_digests")
 }

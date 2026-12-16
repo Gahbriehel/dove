@@ -32,4 +32,7 @@ export default () => ({
     cronSecret: process.env.CRON_SECRET,
     timezone: process.env.PUSH_TIMEZONE || 'Africa/Lagos',
   },
+  adminNotifications: {
+    digestHour: parseInt(process.env.ADMIN_DIGEST_HOUR || '18', 10),
+  },
 });
