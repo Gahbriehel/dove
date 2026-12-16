@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
+import { AdminNotificationDigestService } from '../admin-notifications/admin-notification-digest.service';
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -19,6 +20,7 @@ import { PushService } from './push.service';
 
 describe('PushTickService', () => {
   let service: PushTickService;
+  let digestMock: { processDigests: jest.Mock };
   let prismaMock: {
     notificationLog: {
       create: jest.Mock;
@@ -95,12 +97,15 @@ describe('PushTickService', () => {
       sendToSubscription: jest.fn().mockResolvedValue(true),
     };
 
+    digestMock = { processDigests: jest.fn().mockResolvedValue(0) };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PushTickService,
         { provide: PrismaService, useValue: prismaMock },
         { provide: ConfigService, useValue: configServiceMock },
         { provide: PushService, useValue: pushServiceMock },
+        { provide: AdminNotificationDigestService, useValue: digestMock },
       ],
     }).compile();
 
@@ -130,6 +135,33 @@ describe('PushTickService', () => {
       expect(() =>
         service.verifyCronSecret('super-secret-cron-token-123'),
       ).toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('Admin unread digest step', () => {
+    it('reports digestsClaimed alongside the existing fields', async () => {
+      digestMock.processDigests.mockResolvedValue(4);
+      const now = new Date('2026-12-16T17:30:00.000Z');
+
+      const result = await service.processTick(now);
+
+      expect(digestMock.processDigests).toHaveBeenCalledWith(now);
+      expect(result).toEqual({
+        claimed: [],
+        digestsClaimed: 4,
+        at: now.toISOString(),
+      });
+    });
+
+    it('still returns push results when the digest step fails', async () => {
+      digestMock.processDigests.mockRejectedValue(new Error('db down'));
+
+      const result = await service.processTick(
+        new Date('2026-12-16T17:30:00.000Z'),
+      );
+
+      expect(result.digestsClaimed).toBe(0);
+      expect(result.claimed).toEqual([]);
     });
   });
 

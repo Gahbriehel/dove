@@ -4,6 +4,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { CheckInStatus, Prisma } from '@prisma/client';
+import { AdminNotificationsService } from '../admin-notifications/admin-notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCheckInDto } from './dto/create-check-in.dto';
 import { QueryCheckInDto } from './dto/query-check-in.dto';
@@ -11,7 +12,10 @@ import { UpdateCheckInDto } from './dto/update-check-in.dto';
 
 @Injectable()
 export class CheckInsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly adminNotifications: AdminNotificationsService,
+  ) {}
 
   async create(
     createDto: CreateCheckInDto,
@@ -57,7 +61,7 @@ export class CheckInsService {
       resolvedCompletedAt = new Date();
     }
 
-    return this.prisma.pastoralCheckIn.create({
+    const created = await this.prisma.pastoralCheckIn.create({
       data: {
         ...rest,
         churchId: targetChurchId,
@@ -94,6 +98,18 @@ export class CheckInsService {
         },
       },
     });
+
+    await this.adminNotifications.notifyCheckInAssigned({
+      checkInId: created.id,
+      churchId: targetChurchId,
+      personId: created.personId,
+      reason: created.reason,
+      actorId: creatorId,
+      previousAssigneeId: null,
+      newAssigneeId: created.assignedToId,
+    });
+
+    return created;
   }
 
   private buildWhere(
@@ -277,7 +293,12 @@ export class CheckInsService {
     });
   }
 
-  async update(id: string, updateDto: UpdateCheckInDto, userChurchId?: string) {
+  async update(
+    id: string,
+    updateDto: UpdateCheckInDto,
+    userChurchId?: string,
+    actorId?: string,
+  ) {
     const existing = await this.findOne(id, userChurchId);
     const targetChurchId =
       userChurchId || (await this.prisma.getDefaultChurchId());
@@ -327,7 +348,7 @@ export class CheckInsService {
       data.completedAt = completedAt ? new Date(completedAt) : null;
     }
 
-    return this.prisma.pastoralCheckIn.update({
+    const updated = await this.prisma.pastoralCheckIn.update({
       where: { id },
       data,
       include: {
@@ -358,6 +379,20 @@ export class CheckInsService {
         },
       },
     });
+
+    if (actorId && updateDto.assignedToId !== undefined) {
+      await this.adminNotifications.notifyCheckInAssigned({
+        checkInId: updated.id,
+        churchId: targetChurchId,
+        personId: updated.personId,
+        reason: updated.reason,
+        actorId,
+        previousAssigneeId: existing.assignedToId,
+        newAssigneeId: updated.assignedToId,
+      });
+    }
+
+    return updated;
   }
 
   async remove(id: string, userChurchId?: string) {

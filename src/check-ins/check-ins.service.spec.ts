@@ -1,6 +1,7 @@
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CheckInReason, CheckInStatus } from '@prisma/client';
+import { AdminNotificationsService } from '../admin-notifications/admin-notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CheckInsService } from './check-ins.service';
 
@@ -24,7 +25,12 @@ describe('CheckInsService', () => {
     };
   };
 
+  let notificationsMock: { notifyCheckInAssigned: jest.Mock };
+
   beforeEach(async () => {
+    notificationsMock = {
+      notifyCheckInAssigned: jest.fn().mockResolvedValue(undefined),
+    };
     prismaMock = {
       getDefaultChurchId: jest.fn().mockResolvedValue('church-1'),
       person: {
@@ -49,6 +55,10 @@ describe('CheckInsService', () => {
         {
           provide: PrismaService,
           useValue: prismaMock,
+        },
+        {
+          provide: AdminNotificationsService,
+          useValue: notificationsMock,
         },
       ],
     }).compile();
@@ -254,6 +264,81 @@ describe('CheckInsService', () => {
       await expect(
         service.findByPerson('missing-person', 'church-1'),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('assignment notifications', () => {
+    it('notifies with the creator as actor when created with an assignee', async () => {
+      prismaMock.person.findFirst.mockResolvedValue({ id: 'person-1' });
+      prismaMock.user.findFirst.mockResolvedValue({ id: 'user-assigned' });
+      prismaMock.pastoralCheckIn.create.mockResolvedValue({
+        id: 'checkin-1',
+        personId: 'person-1',
+        assignedToId: 'user-assigned',
+        reason: CheckInReason.ILLNESS,
+      });
+
+      await service.create(
+        { personId: 'person-1', assignedToId: 'user-assigned' },
+        { sub: 'user-creator', churchId: 'church-1' },
+      );
+
+      expect(notificationsMock.notifyCheckInAssigned).toHaveBeenCalledWith({
+        checkInId: 'checkin-1',
+        churchId: 'church-1',
+        personId: 'person-1',
+        reason: CheckInReason.ILLNESS,
+        actorId: 'user-creator',
+        previousAssigneeId: null,
+        newAssigneeId: 'user-assigned',
+      });
+    });
+
+    it('passes the previous and new assignee on reassignment', async () => {
+      prismaMock.pastoralCheckIn.findFirst.mockResolvedValue({
+        id: 'checkin-1',
+        personId: 'person-1',
+        assignedToId: 'user-old',
+      });
+      prismaMock.user.findFirst.mockResolvedValue({ id: 'user-new' });
+      prismaMock.pastoralCheckIn.update.mockResolvedValue({
+        id: 'checkin-1',
+        personId: 'person-1',
+        assignedToId: 'user-new',
+        reason: CheckInReason.GENERAL_CHECK_IN,
+      });
+
+      await service.update(
+        'checkin-1',
+        { assignedToId: 'user-new' },
+        'church-1',
+        'user-actor',
+      );
+
+      expect(notificationsMock.notifyCheckInAssigned).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: 'user-actor',
+          previousAssigneeId: 'user-old',
+          newAssigneeId: 'user-new',
+        }),
+      );
+    });
+
+    it('does not try to notify when the update does not touch the assignee', async () => {
+      prismaMock.pastoralCheckIn.findFirst.mockResolvedValue({
+        id: 'checkin-1',
+        assignedToId: 'user-old',
+      });
+      prismaMock.pastoralCheckIn.update.mockResolvedValue({ id: 'checkin-1' });
+
+      await service.update(
+        'checkin-1',
+        { outcome: 'Called' },
+        'church-1',
+        'user-actor',
+      );
+
+      expect(notificationsMock.notifyCheckInAssigned).not.toHaveBeenCalled();
     });
   });
 

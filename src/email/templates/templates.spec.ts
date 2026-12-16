@@ -5,6 +5,7 @@ jest.mock('../utils/sanitize-html.util', () => ({
 
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { AdminUnreadDigestEmail } from './admin-unread-digest.template';
 import { BirthdayGreetingEmail } from './birthday-greeting.template';
 import { CustomBroadcastEmail } from './custom-broadcast.template';
 
@@ -116,6 +117,37 @@ describe('Email Templates', () => {
 
       // Verifies that without imageUrl, no flyer image tag is rendered
       expect(html).not.toContain('<img');
+    });
+  });
+
+  describe('AdminUnreadDigestEmail', () => {
+    it('shows the first name, total count, church and login button', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(AdminUnreadDigestEmail, {
+          recipientFirstName: 'Ada',
+          unreadCount: 5,
+          loginUrl: 'https://admin.example.org/login',
+          churchName: 'Grace Church',
+        }),
+      );
+
+      expect(html).toContain('Ada');
+      expect(html).toContain('<strong>5</strong> unread notifications');
+      expect(html).toContain('Grace Church');
+      expect(html).toContain('href="https://admin.example.org/login"');
+      expect(html).toContain('Log in to view');
+    });
+
+    it('uses the singular for one notification', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(AdminUnreadDigestEmail, {
+          recipientFirstName: 'Ada',
+          unreadCount: 1,
+          loginUrl: 'https://admin.example.org/login',
+        }),
+      );
+
+      expect(html).toContain('<strong>1</strong> unread notification ');
     });
   });
 });

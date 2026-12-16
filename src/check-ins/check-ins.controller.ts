@@ -99,9 +99,14 @@ export class CheckInsController {
   async update(
     @Param('id') id: string,
     @Body() updateCheckInDto: UpdateCheckInDto,
-    @CurrentUser('churchId') userChurchId: string,
+    @CurrentUser() currentUser: ActiveUserData,
   ) {
-    return this.checkInsService.update(id, updateCheckInDto, userChurchId);
+    return this.checkInsService.update(
+      id,
+      updateCheckInDto,
+      currentUser.churchId,
+      currentUser.sub,
+    );
   }
 
   @Delete(':id')

@@ -3,12 +3,14 @@ import { Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
+  AdminUnreadDigestEmailData,
   AdminWelcomeEmailData,
   BatchCustomEmailResult,
   BounceAdminAlertEmailData,
   CustomEmailData,
   IEmailService,
   RegistrationConfirmationEmailData,
+  adminUnreadDigestSubject,
 } from '../interfaces/email-service.interface';
 
 @Injectable()
@@ -208,5 +210,27 @@ export class ConsoleEmailProvider implements IEmailService {
         `------------------------------------------------------------`,
     );
     return Promise.resolve();
+  }
+
+  async sendAdminUnreadDigest(data: AdminUnreadDigestEmailData): Promise<void> {
+    const subject = adminUnreadDigestSubject(data.unreadCount);
+    this.logger.log(
+      `------------------------------------------------------------\n` +
+        `[ADMIN UNREAD DIGEST EMAIL DISPATCHED]\n` +
+        `To: ${data.recipientFirstName} <${data.recipientEmail}>\n` +
+        `Church: ${data.churchName || 'Dove Platform'}\n` +
+        `Subject: ${subject}\n` +
+        `Login URL: ${data.loginUrl}\n` +
+        `------------------------------------------------------------`,
+    );
+
+    await this.logEmailSend({
+      emailType: 'ADMIN_UNREAD_DIGEST',
+      churchId: data.churchId,
+      recipientEmail: data.recipientEmail,
+      recipientName: data.recipientFirstName,
+      subject,
+      userId: data.userId,
+    });
   }
 }

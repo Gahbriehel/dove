@@ -71,6 +71,16 @@ export interface BounceAdminAlertEmailData {
   churchName?: string;
 }
 
+export interface AdminUnreadDigestEmailData {
+  recipientEmail: string;
+  recipientFirstName: string;
+  unreadCount: number;
+  loginUrl: string;
+  churchName?: string;
+  churchId?: string;
+  userId?: string;
+}
+
 export interface BatchCustomEmailResult {
   totalTargeted: number;
   totalWithEmail: number;
@@ -90,4 +100,10 @@ export interface IEmailService {
     data: CustomEmailData[],
   ): Promise<BatchCustomEmailResult>;
   sendBounceAdminAlert(data: BounceAdminAlertEmailData): Promise<void>;
+  /** Throws when the email could not be sent. */
+  sendAdminUnreadDigest(data: AdminUnreadDigestEmailData): Promise<void>;
+}
+
+export function adminUnreadDigestSubject(unreadCount: number): string {
+  return `You have ${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`;
 }
