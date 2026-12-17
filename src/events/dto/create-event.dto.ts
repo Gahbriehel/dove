@@ -110,6 +110,15 @@ export class CreateEventDto {
   @IsOptional()
   isFeatured?: boolean;
 
+  @ApiPropertyOptional({
+    description:
+      'Whether the public event page offers the "Get Attendee Flier" button for this event',
+    default: false,
+  })
+  @IsBoolean()
+  @IsOptional()
+  attendeeFlierEnabled?: boolean;
+
   @ApiProperty({ description: 'Event start date and time (ISO 8601 string)' })
   @IsDateString()
   @IsNotEmpty()
