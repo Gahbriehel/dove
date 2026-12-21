@@ -444,7 +444,11 @@ export class PushTickService {
         where: { churchId: sc.churchId },
       });
       const sendTime = settings?.scriptureSendTime || '07:00';
-      const dueInstant = lagosTimeToUtc(startsOnStr, sendTime);
+      const scheduled = lagosTimeToUtc(startsOnStr, sendTime);
+      // Published after its send time (e.g. added mid-afternoon for today):
+      // the 10-minute window has already passed, so send on this tick instead
+      // of never. The notification_log key still stops it sending twice.
+      const dueInstant = scheduled < now ? now : scheduled;
 
       const kindTitle =
         sc.kind === 'WEEK' ? 'Scripture of the Week' : 'Scripture of the Year';

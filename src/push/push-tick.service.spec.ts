@@ -278,6 +278,49 @@ describe('PushTickService', () => {
       });
     });
 
+    it('sends a scripture published after its send time on the next tick', async () => {
+      // 2026-11-10 15:00 Lagos = 14:00 UTC, long after the 07:00 send time
+      const now = new Date('2026-11-10T14:00:00.000Z');
+      prismaMock.notificationLog.create.mockResolvedValue({});
+      prismaMock.scripture.findMany.mockResolvedValue([
+        {
+          id: 'sc-late',
+          churchId: 'church-1',
+          kind: ScriptureKind.WEEK,
+          text: 'Be strong and courageous',
+          reference: 'Joshua 1:9',
+          startsOn: new Date('2026-11-10T00:00:00.000Z'),
+          status: ScriptureStatus.PUBLISHED,
+          notifyMembers: true,
+          notifiedAt: null,
+        },
+      ]);
+
+      const result = await service.processTick(now);
+      expect(result.claimed).toContain('scripture:sc-late');
+    });
+
+    it('waits for the send time when published before it', async () => {
+      // 2026-11-10 06:00 Lagos = 05:00 UTC, before the 07:00 send time
+      const now = new Date('2026-11-10T05:00:00.000Z');
+      prismaMock.scripture.findMany.mockResolvedValue([
+        {
+          id: 'sc-early',
+          churchId: 'church-1',
+          kind: ScriptureKind.WEEK,
+          text: 'Be strong and courageous',
+          reference: 'Joshua 1:9',
+          startsOn: new Date('2026-11-10T00:00:00.000Z'),
+          status: ScriptureStatus.PUBLISHED,
+          notifyMembers: true,
+          notifiedAt: null,
+        },
+      ]);
+
+      const result = await service.processTick(now);
+      expect(result.claimed).not.toContain('scripture:sc-early');
+    });
+
     it('does not send when notifyMembers is false (filtered by query)', async () => {
       // The query includes notifyMembers: true, so Prisma returns empty
       prismaMock.scripture.findMany.mockResolvedValue([]);
