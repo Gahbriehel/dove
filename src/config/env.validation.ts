@@ -109,6 +109,12 @@ export class EnvironmentVariables {
   @Max(23)
   @IsOptional()
   ADMIN_DIGEST_HOUR: number = 18;
+
+  @IsInt()
+  @Min(0)
+  @Max(23)
+  @IsOptional()
+  ADMIN_BIRTHDAY_DIGEST_HOUR: number = 7;
 }
 
 export function validate(config: Record<string, unknown>) {

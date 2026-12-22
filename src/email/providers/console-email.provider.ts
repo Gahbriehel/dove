@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
+  AdminBirthdayDigestEmailData,
   AdminUnreadDigestEmailData,
   AdminWelcomeEmailData,
   BatchCustomEmailResult,
@@ -10,6 +11,7 @@ import {
   CustomEmailData,
   IEmailService,
   RegistrationConfirmationEmailData,
+  adminBirthdayDigestSubject,
   adminUnreadDigestSubject,
 } from '../interfaces/email-service.interface';
 
@@ -226,6 +228,38 @@ export class ConsoleEmailProvider implements IEmailService {
 
     await this.logEmailSend({
       emailType: 'ADMIN_UNREAD_DIGEST',
+      churchId: data.churchId,
+      recipientEmail: data.recipientEmail,
+      recipientName: data.recipientFirstName,
+      subject,
+      userId: data.userId,
+    });
+  }
+
+  async sendAdminBirthdayDigest(
+    data: AdminBirthdayDigestEmailData,
+  ): Promise<void> {
+    const subject = adminBirthdayDigestSubject({
+      today: data.today.length,
+      tomorrow: data.tomorrow.length,
+      missedYesterday: data.missedYesterday.length,
+    });
+    const list = (people: AdminBirthdayDigestEmailData['today']) =>
+      people.map((p) => p.name).join(', ') || '-';
+    this.logger.log(
+      `------------------------------------------------------------\n` +
+        `[ADMIN BIRTHDAY DIGEST EMAIL DISPATCHED]\n` +
+        `To: ${data.recipientFirstName} <${data.recipientEmail}>\n` +
+        `Church: ${data.churchName || 'Dove Platform'}\n` +
+        `Subject: ${subject}\n` +
+        `Today: ${list(data.today)}\n` +
+        `Missed yesterday: ${list(data.missedYesterday)}\n` +
+        `Tomorrow: ${list(data.tomorrow)}\n` +
+        `------------------------------------------------------------`,
+    );
+
+    await this.logEmailSend({
+      emailType: 'ADMIN_BIRTHDAY_DIGEST',
       churchId: data.churchId,
       recipientEmail: data.recipientEmail,
       recipientName: data.recipientFirstName,

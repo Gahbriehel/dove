@@ -5,6 +5,7 @@ jest.mock('../utils/sanitize-html.util', () => ({
 
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { AdminBirthdayDigestEmail } from './admin-birthday-digest.template';
 import { AdminUnreadDigestEmail } from './admin-unread-digest.template';
 import { BirthdayGreetingEmail } from './birthday-greeting.template';
 import { CustomBroadcastEmail } from './custom-broadcast.template';
@@ -148,6 +149,48 @@ describe('Email Templates', () => {
       );
 
       expect(html).toContain('<strong>1</strong> unread notification ');
+    });
+  });
+
+  describe('AdminBirthdayDigestEmail', () => {
+    it('lists each section with names only and the login button', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(AdminBirthdayDigestEmail, {
+          recipientFirstName: 'Ada',
+          today: [{ name: 'Jane Doe' }],
+          tomorrow: [{ name: 'John Roe' }],
+          missedYesterday: [{ name: 'Mary Poe' }],
+          loginUrl: 'https://admin.example.org/login',
+          churchName: 'Grace Church',
+        }),
+      );
+
+      expect(html).toContain('Ada');
+      expect(html).toContain('Today (1)');
+      expect(html).toContain('Missed yesterday (1)');
+      expect(html).toContain('Tomorrow (1)');
+      expect(html).toContain('Jane Doe');
+      expect(html).not.toContain('turning');
+      expect(html).toContain('John Roe');
+      expect(html).toContain('Mary Poe');
+      expect(html).toContain('Grace Church');
+      expect(html).toContain('href="https://admin.example.org/login"');
+    });
+
+    it('leaves out empty sections', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(AdminBirthdayDigestEmail, {
+          recipientFirstName: 'Ada',
+          today: [],
+          tomorrow: [{ name: 'John Roe' }],
+          missedYesterday: [],
+          loginUrl: 'https://admin.example.org/login',
+        }),
+      );
+
+      expect(html).toContain('Tomorrow');
+      expect(html).not.toContain('Missed yesterday');
+      expect(html).not.toContain('Please greet these today');
     });
   });
 });

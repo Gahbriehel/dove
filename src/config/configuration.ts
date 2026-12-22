@@ -34,5 +34,9 @@ export default () => ({
   },
   adminNotifications: {
     digestHour: parseInt(process.env.ADMIN_DIGEST_HOUR || '18', 10),
+    birthdayDigestHour: parseInt(
+      process.env.ADMIN_BIRTHDAY_DIGEST_HOUR || '7',
+      10,
+    ),
   },
 });

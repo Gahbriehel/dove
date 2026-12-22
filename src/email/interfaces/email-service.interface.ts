@@ -81,6 +81,25 @@ export interface AdminUnreadDigestEmailData {
   userId?: string;
 }
 
+export interface AdminBirthdayDigestPerson {
+  name: string;
+}
+
+export interface AdminBirthdayDigestEmailData {
+  recipientEmail: string;
+  recipientFirstName: string;
+  /** Birthdays today that have not been greeted yet. */
+  today: AdminBirthdayDigestPerson[];
+  /** Birthdays tomorrow that have not been greeted yet. */
+  tomorrow: AdminBirthdayDigestPerson[];
+  /** Birthdays yesterday that were never greeted. */
+  missedYesterday: AdminBirthdayDigestPerson[];
+  loginUrl: string;
+  churchName?: string;
+  churchId?: string;
+  userId?: string;
+}
+
 export interface BatchCustomEmailResult {
   totalTargeted: number;
   totalWithEmail: number;
@@ -102,8 +121,27 @@ export interface IEmailService {
   sendBounceAdminAlert(data: BounceAdminAlertEmailData): Promise<void>;
   /** Throws when the email could not be sent. */
   sendAdminUnreadDigest(data: AdminUnreadDigestEmailData): Promise<void>;
+  /** Throws when the email could not be sent. */
+  sendAdminBirthdayDigest(data: AdminBirthdayDigestEmailData): Promise<void>;
 }
 
 export function adminUnreadDigestSubject(unreadCount: number): string {
   return `You have ${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`;
+}
+
+const plural = (n: number) => (n === 1 ? 'birthday' : 'birthdays');
+
+/** Leads with the most urgent section that has anyone in it. */
+export function adminBirthdayDigestSubject(counts: {
+  today: number;
+  tomorrow: number;
+  missedYesterday: number;
+}): string {
+  if (counts.today > 0) {
+    return `${counts.today} ${plural(counts.today)} to greet today`;
+  }
+  if (counts.missedYesterday > 0) {
+    return `${counts.missedYesterday} ${plural(counts.missedYesterday)} from yesterday still need a greeting`;
+  }
+  return `${counts.tomorrow} ${plural(counts.tomorrow)} tomorrow`;
 }

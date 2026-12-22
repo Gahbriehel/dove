@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import { AdminNotificationDigestService } from '../admin-notifications/admin-notification-digest.service';
+import { AdminBirthdayDigestService } from '../birthdays/admin-birthday-digest.service';
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -21,6 +22,7 @@ import { PushService } from './push.service';
 describe('PushTickService', () => {
   let service: PushTickService;
   let digestMock: { processDigests: jest.Mock };
+  let birthdayDigestMock: { processDigests: jest.Mock };
   let prismaMock: {
     notificationLog: {
       create: jest.Mock;
@@ -98,6 +100,7 @@ describe('PushTickService', () => {
     };
 
     digestMock = { processDigests: jest.fn().mockResolvedValue(0) };
+    birthdayDigestMock = { processDigests: jest.fn().mockResolvedValue(0) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -106,6 +109,10 @@ describe('PushTickService', () => {
         { provide: ConfigService, useValue: configServiceMock },
         { provide: PushService, useValue: pushServiceMock },
         { provide: AdminNotificationDigestService, useValue: digestMock },
+        {
+          provide: AdminBirthdayDigestService,
+          useValue: birthdayDigestMock,
+        },
       ],
     }).compile();
 
@@ -149,6 +156,7 @@ describe('PushTickService', () => {
       expect(result).toEqual({
         claimed: [],
         digestsClaimed: 4,
+        birthdayDigestsClaimed: 0,
         at: now.toISOString(),
       });
     });
@@ -161,6 +169,31 @@ describe('PushTickService', () => {
       );
 
       expect(result.digestsClaimed).toBe(0);
+      expect(result.claimed).toEqual([]);
+    });
+  });
+
+  describe('Admin birthday digest step', () => {
+    it('reports birthdayDigestsClaimed', async () => {
+      birthdayDigestMock.processDigests.mockResolvedValue(3);
+      const now = new Date('2026-12-16T06:05:00.000Z');
+
+      const result = await service.processTick(now);
+
+      expect(birthdayDigestMock.processDigests).toHaveBeenCalledWith(now);
+      expect(result.birthdayDigestsClaimed).toBe(3);
+    });
+
+    it('still returns push and unread digest results when it fails', async () => {
+      digestMock.processDigests.mockResolvedValue(2);
+      birthdayDigestMock.processDigests.mockRejectedValue(new Error('db down'));
+
+      const result = await service.processTick(
+        new Date('2026-12-16T06:05:00.000Z'),
+      );
+
+      expect(result.birthdayDigestsClaimed).toBe(0);
+      expect(result.digestsClaimed).toBe(2);
       expect(result.claimed).toEqual([]);
     });
   });

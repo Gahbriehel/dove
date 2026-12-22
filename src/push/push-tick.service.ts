@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ConfessionStatus, ScriptureStatus } from '@prisma/client';
 import * as crypto from 'crypto';
 import { AdminNotificationDigestService } from '../admin-notifications/admin-notification-digest.service';
+import { AdminBirthdayDigestService } from '../birthdays/admin-birthday-digest.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ALWAYS_ON_TOPICS, NotificationTopic } from './dto/subscribe.dto';
 import { PushService } from './push.service';
@@ -37,6 +38,7 @@ export class PushTickService {
     private readonly configService: ConfigService,
     private readonly pushService: PushService,
     private readonly adminDigestService: AdminNotificationDigestService,
+    private readonly birthdayDigestService: AdminBirthdayDigestService,
   ) {}
 
   /**
@@ -75,6 +77,7 @@ export class PushTickService {
   async processTick(now: Date = new Date()): Promise<{
     claimed: string[];
     digestsClaimed: number;
+    birthdayDigestsClaimed: number;
     at: string;
   }> {
     const { dateStr: lagosDateStr, dayOfWeek: lagosDayOfWeek } =
@@ -142,9 +145,19 @@ export class PushTickService {
       this.logger.error('Admin unread digest step failed', err);
     }
 
+    // Morning birthday reminder for admins; isolated for the same reason.
+    let birthdayDigestsClaimed = 0;
+    try {
+      birthdayDigestsClaimed =
+        await this.birthdayDigestService.processDigests(now);
+    } catch (err) {
+      this.logger.error('Admin birthday digest step failed', err);
+    }
+
     return {
       claimed: claimed.map((c) => c.key),
       digestsClaimed,
+      birthdayDigestsClaimed,
       at: now.toISOString(),
     };
   }

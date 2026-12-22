@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AdminNotificationsModule } from '../admin-notifications/admin-notifications.module';
+import { BirthdaysModule } from '../birthdays/birthdays.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ProfileModule } from '../profile/profile.module';
 import { EncouragementsController } from './encouragements.controller';
@@ -22,6 +23,7 @@ import { PushService } from './push.service';
     JwtModule.register({}),
     ProfileModule,
     AdminNotificationsModule,
+    BirthdaysModule,
     ThrottlerModule.forRoot([{ ttl: 60 * 1000, limit: 10 }]),
   ],
   controllers: [

@@ -6,6 +6,7 @@ import * as React from 'react';
 import { Resend } from 'resend';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
+  AdminBirthdayDigestEmailData,
   AdminUnreadDigestEmailData,
   AdminWelcomeEmailData,
   BatchCustomEmailResult,
@@ -13,8 +14,10 @@ import {
   CustomEmailData,
   IEmailService,
   RegistrationConfirmationEmailData,
+  adminBirthdayDigestSubject,
   adminUnreadDigestSubject,
 } from '../interfaces/email-service.interface';
+import { AdminBirthdayDigestEmail } from '../templates/admin-birthday-digest.template';
 import { AdminUnreadDigestEmail } from '../templates/admin-unread-digest.template';
 import { AdminWelcomeEmail } from '../templates/admin-welcome.template';
 import { BirthdayGreetingEmail } from '../templates/birthday-greeting.template';
@@ -663,6 +666,69 @@ export class ResendEmailProvider implements IEmailService {
     } catch (error) {
       this.logger.error(
         `Failed to send admin unread digest to ${data.recipientEmail}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw error;
+    }
+  }
+
+  async sendAdminBirthdayDigest(
+    data: AdminBirthdayDigestEmailData,
+  ): Promise<void> {
+    const subject = adminBirthdayDigestSubject({
+      today: data.today.length,
+      tomorrow: data.tomorrow.length,
+      missedYesterday: data.missedYesterday.length,
+    });
+    try {
+      const digestComponent = React.createElement(AdminBirthdayDigestEmail, {
+        recipientFirstName: data.recipientFirstName,
+        today: data.today,
+        tomorrow: data.tomorrow,
+        missedYesterday: data.missedYesterday,
+        loginUrl: data.loginUrl,
+        churchName: data.churchName,
+      });
+
+      const [html, text] = await Promise.all([
+        render(digestComponent),
+        render(digestComponent, { plainText: true }),
+      ]);
+
+      const headers: Record<string, string> = {
+        'X-Dove-Email-Type': 'ADMIN_BIRTHDAY_DIGEST',
+      };
+      if (data.churchId) headers['X-Dove-Church-Id'] = data.churchId;
+      if (data.userId) headers['X-Dove-User-Id'] = data.userId;
+
+      const response = await this.resend.emails.send({
+        from: this.formatFromAddress(data.churchName),
+        to: data.recipientEmail,
+        subject,
+        html,
+        text,
+        headers,
+      });
+
+      if (response.error) {
+        throw new Error(response.error.message);
+      }
+
+      await this.logEmailSend(response.data?.id, {
+        emailType: 'ADMIN_BIRTHDAY_DIGEST',
+        churchId: data.churchId,
+        recipientEmail: data.recipientEmail,
+        recipientName: data.recipientFirstName,
+        subject,
+        userId: data.userId,
+      });
+
+      this.logger.log(
+        `Sent admin birthday digest to ${data.recipientEmail} (Email ID: ${response.data?.id})`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to send admin birthday digest to ${data.recipientEmail}`,
         error instanceof Error ? error.stack : String(error),
       );
       throw error;

@@ -169,6 +169,7 @@ model User {
   adminNotifications       AdminNotification[]       @relation("AdminNotificationRecipient")
   causedAdminNotifications AdminNotification[]       @relation("AdminNotificationActor")
   adminNotificationDigests AdminNotificationDigest[]
+  adminBirthdayDigests     AdminBirthdayDigest[]
 
   @@index([churchId])
   @@map("users")
@@ -938,4 +939,22 @@ model AdminNotificationDigest {
 
   @@unique([userId, digestDate])
   @@map("admin_notification_digests")
+}
+
+/// One row per admin per Lagos day once the morning birthday reminder email
+/// has been claimed for them. The unique key stops duplicate sends when
+/// several cron ticks run after the send hour.
+model AdminBirthdayDigest {
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  digestDate    String   @map("digest_date") @db.VarChar(10)
+  todayCount    Int      @map("today_count")
+  tomorrowCount Int      @map("tomorrow_count")
+  missedCount   Int      @map("missed_count")
+  sentAt        DateTime @default(now()) @map("sent_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, digestDate])
+  @@map("admin_birthday_digests")
 }
