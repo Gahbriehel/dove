@@ -7,6 +7,11 @@ export class ResendWebhookDataDto {
   @IsOptional()
   email_id?: string;
 
+  @ApiPropertyOptional({ description: 'When the email was created (ISO 8601)' })
+  @IsString()
+  @IsOptional()
+  created_at?: string;
+
   @ApiPropertyOptional()
   @IsString()
   @IsOptional()

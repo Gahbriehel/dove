@@ -1,7 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EmailDeliveryStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ResendWebhookPayloadDto } from '../dto/resend-webhook.dto';
+import {
+  ResendWebhookDataDto,
+  ResendWebhookPayloadDto,
+} from '../dto/resend-webhook.dto';
 import {
   EMAIL_SERVICE,
   type IEmailService,
@@ -20,6 +23,10 @@ export class EmailBounceService {
     payload: ResendWebhookPayloadDto,
   ): Promise<{ success: boolean; message: string }> {
     const { type, data } = payload;
+
+    if (type === 'email.delivered') {
+      return this.handleDelivered(data);
+    }
 
     // Only process delivery issue events. Resend has no "email.dropped" event;
     // email.failed (SMTP-level rejection) and email.suppressed (recipient on the
@@ -204,5 +211,66 @@ export class EmailBounceService {
       success: true,
       message: `Processed bounce event ${bounceLog.id} for ${bouncedEmail}`,
     };
+  }
+
+  /**
+   * A delivered email proves the address works, so users and people flagged
+   * BOUNCED or DROPPED become DELIVERABLE again. COMPLAINED is kept, since a spam
+   * complaint is not a delivery problem. Emails sent before the bounce are
+   * ignored because their events can arrive late.
+   */
+  private async handleDelivered(
+    data: ResendWebhookDataDto,
+  ): Promise<{ success: boolean; message: string }> {
+    const email = data.to?.[0]?.toLowerCase().trim();
+    if (!email) {
+      return { success: false, message: 'No recipient email found in payload' };
+    }
+
+    const sentAt = await this.resolveSentAt(data);
+    const where = {
+      email,
+      emailStatus: {
+        in: [EmailDeliveryStatus.BOUNCED, EmailDeliveryStatus.DROPPED],
+      },
+      OR: [
+        { emailBouncedAt: null },
+        ...(sentAt ? [{ emailBouncedAt: { lt: sentAt } }] : []),
+      ],
+    };
+    const cleared = {
+      emailStatus: EmailDeliveryStatus.DELIVERABLE,
+      emailBounceReason: null,
+      emailBouncedAt: null,
+    };
+
+    const users = await this.prisma.user.updateMany({ where, data: cleared });
+    const people = await this.prisma.person.updateMany({
+      where,
+      data: cleared,
+    });
+
+    if (users.count + people.count > 0) {
+      this.logger.log(
+        `Delivery to ${email} cleared the bounce status on ${users.count} user(s) and ${people.count} person record(s)`,
+      );
+    }
+    return { success: true, message: `Processed delivery event for ${email}` };
+  }
+
+  /** When the email was sent, from the payload or else our own send log. */
+  private async resolveSentAt(
+    data: ResendWebhookDataDto,
+  ): Promise<Date | null> {
+    if (data.created_at) {
+      const parsed = new Date(data.created_at);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+    if (!data.email_id) return null;
+    const sendLog = await this.prisma.emailSendLog.findUnique({
+      where: { resendEmailId: data.email_id },
+      select: { createdAt: true },
+    });
+    return sendLog?.createdAt ?? null;
   }
 }

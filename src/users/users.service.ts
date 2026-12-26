@@ -261,12 +261,23 @@ export class UsersService {
       await this.updatePassword(id, await bcrypt.hash(dto.password, 10));
     }
 
+    // A bounce belongs to the old address, so a new one starts clean
+    const emailChanged =
+      !!dto.email &&
+      dto.email.trim().toLowerCase() !==
+        existingUser.email.trim().toLowerCase();
+
     return this.prisma.user.update({
       where: { id },
       data: {
         ...(dto.firstName !== undefined && { firstName: dto.firstName }),
         ...(dto.lastName !== undefined && { lastName: dto.lastName }),
         ...(dto.email !== undefined && { email: dto.email }),
+        ...(emailChanged && {
+          emailStatus: 'DELIVERABLE' as const,
+          emailBounceReason: null,
+          emailBouncedAt: null,
+        }),
         ...(dto.phone !== undefined && { phone: targetPhone }),
         ...(dto.isActive !== undefined && { isActive: dto.isActive }),
       },

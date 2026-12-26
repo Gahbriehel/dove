@@ -14,6 +14,8 @@ describe('UsersService', () => {
     getDefaultChurchId: jest.Mock;
     user: {
       findFirst: jest.Mock;
+      findUnique: jest.Mock;
+      update: jest.Mock;
       delete: jest.Mock;
     };
   };
@@ -23,6 +25,8 @@ describe('UsersService', () => {
       getDefaultChurchId: jest.fn().mockResolvedValue('church-1'),
       user: {
         findFirst: jest.fn(),
+        findUnique: jest.fn().mockResolvedValue(null),
+        update: jest.fn().mockResolvedValue({ id: 'user-1' }),
         delete: jest.fn(),
       },
     };
@@ -38,6 +42,53 @@ describe('UsersService', () => {
     }).compile();
 
     service = module.get<UsersService>(UsersService);
+  });
+
+  describe('update bounce status', () => {
+    const cleared = {
+      emailStatus: 'DELIVERABLE',
+      emailBounceReason: null,
+      emailBouncedAt: null,
+    };
+
+    beforeEach(() => {
+      const existing = {
+        id: 'user-1',
+        churchId: 'church-1',
+        email: 'typo@gma.com',
+        firstName: 'Test',
+        lastName: 'User',
+        phone: null,
+        emailStatus: 'BOUNCED',
+        userRoles: [],
+      };
+      prismaMock.user.findFirst.mockResolvedValue(existing);
+      prismaMock.user.findUnique.mockImplementation(
+        ({ where }: { where: { id?: string } }) =>
+          Promise.resolve(where.id ? existing : null),
+      );
+    });
+
+    const updatedData = () =>
+      (
+        prismaMock.user.update.mock.calls as [
+          { data: Record<string, unknown> },
+        ][]
+      )[0][0].data;
+
+    it('clears the bounce when the email changes', async () => {
+      await service.update('user-1', { email: 'right@gmail.com' });
+      expect(updatedData()).toEqual({ email: 'right@gmail.com', ...cleared });
+    });
+
+    it.each([
+      ['the same email', { email: 'typo@gma.com' }],
+      ['only different casing', { email: 'Typo@gma.com' }],
+      ['no email', { firstName: 'New' }],
+    ])('keeps the bounce when given %s', async (_label, dto) => {
+      await service.update('user-1', dto);
+      expect(updatedData()).not.toHaveProperty('emailStatus');
+    });
   });
 
   describe('remove', () => {
