@@ -238,7 +238,7 @@ export class BirthdaysService {
         emailType: 'BIRTHDAY_GREETING',
         churchId,
         personId: person.id,
-        userId,
+        // Not `userId`: that means the recipient, and bounces are applied to it
         sentByUserId: userId,
       });
     } catch (emailError) {

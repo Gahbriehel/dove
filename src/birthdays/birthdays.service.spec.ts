@@ -165,10 +165,15 @@ describe('BirthdaysService', () => {
           subject: 'Happy Birthday Jane! (36)',
           imageUrl: 'https://dove.church/public/uploads/card.png',
           personId: 'person-1',
-          userId: 'admin-1',
+          sentByUserId: 'admin-1',
         }),
       );
       expect(result.message).toContain('Jane Doe');
+      // The sender must not be logged as the recipient, or a bounce flags them
+      const [sent] = emailProviderMock.sendCustomBroadcast.mock.calls[0] as [
+        Record<string, unknown>,
+      ];
+      expect(sent.userId).toBeUndefined();
       expect(result.greeting.sentBy.email).toBe('admin@dove.church');
     });
 
